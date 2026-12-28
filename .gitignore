@@ -1,0 +1,40 @@
+# --- Game files and anything derived from them: never commit ---
+/game/*
+!/game/README.md
+/generated/
+/extracted game files here/
+*.iso
+*.xex
+*.xexp
+*.xcp
+*.stfs
+*.sfd
+*.xwb
+*.xgs
+*.afs
+
+# --- Personal data and runtime artifacts ---
+/userdata/
+/save-backup/
+/photos/
+/Backups/
+/config/launcher.ini
+logs/
+captures/
+*.log
+*.dmp
+*.rdc
+
+# --- Build outputs ---
+/out/
+/dist/
+/build/
+/CCs-DOAX2-Linux-Recomp-Launcher
+*.map
+CMakeUserPresets.json
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+*.swp
+.DS_Store

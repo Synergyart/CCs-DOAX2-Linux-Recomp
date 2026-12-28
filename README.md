@@ -1,0 +1,200 @@
+<p align="center">
+  <img src="resources/readme/doax2-logo.png" alt="Dead or Alive Xtreme 2" width="560">
+</p>
+
+# CC's DOAX2 Linux Recomp
+
+A native Linux x86_64 port of **Dead or Alive Xtreme 2** (Xbox 360), built with
+the [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) static recompiler and
+Vulkan. The game's PowerPC code is translated ahead of time into C++ and runs
+natively on Linux at 30 FPS or at a locked native 60 FPS with original game
+speed.
+
+> **This repository and its releases do not contain the game.** No game code,
+> data, audio or video is included. You need your own copy of Dead or Alive
+> Xtreme 2 for the Xbox 360. Please do not share or link to game files in
+> issues or pull requests. The launcher uses a fan-made project logo; its
+> background shows a Dead or Alive character, who belongs to Koei Tecmo and
+> is not covered by this project's license. The logo at the top of this page
+> is the game's logo; it also belongs to Koei Tecmo and is not covered by this
+> project's license.
+>
+> Not affiliated with or endorsed by Koei Tecmo, Team NINJA or Microsoft.
+> All trademarks belong to their respective owners.
+
+Current version: **1.0.0** (see [CHANGELOG.md](CHANGELOG.md)).
+
+## Supported game version
+
+Only the retail disc version is supported:
+
+| | |
+|---|---|
+| Title ID | `544307D2` |
+| Media ID | `21B9628E` |
+| `default.xex` version | `3` (base version `3`), XEX2 |
+| `default.xex` SHA-256 | `c4a14853e1f7af951be34f380604113703638780b36d5e74e674fe7431992870` |
+
+Title updates are not supported.
+
+## Quick start (Linux)
+
+See [docs/BUILDING.md](docs/BUILDING.md) for full package requirements and
+[docs/LINUX.md](docs/LINUX.md) for Vulkan, multi-GPU, audio, and desktop notes.
+
+```bash
+git clone --recurse-submodules https://github.com/Synergyart/CCs-DOAX2-Linux-Recomp.git
+cd CCs-DOAX2-Linux-Recomp
+./scripts/setup-sdk.sh
+./scripts/extract-iso.py "path/to/Dead or Alive Xtreme 2.iso" game
+./scripts/generate-code.sh
+./scripts/configure-game.sh
+./scripts/build-game.sh
+ctest --test-dir out/game --output-on-failure
+./CCs-DOAX2-Linux-Recomp-Launcher
+```
+
+1. Extract your Xbox 360 disc into `game/` (or `extracted game files here/`) so
+   `default.xex` sits directly inside it. `scripts/extract-iso.py` extracts the
+   game partition directly from XISO, XGD2, or XGD3 `.iso` images without
+   modifying the source image.
+2. Run `./CCs-DOAX2-Linux-Recomp-Launcher`, choose 30 or 60 FPS, and press
+   **PLAY**. The main screen provides five configuration screens:
+   - **SETTINGS**: Continuous Music Playback, Winnings Multiplier (experimental),
+     FPS overlay, diagnostic logging, and the logs folder.
+   - **PHOTO SETTINGS**: Save Photos to PC (full-resolution PNGs in `photos/`),
+     Photo FXAA, and 1.5x Supersampled Photos.
+   - **GRAPHICS SETTINGS**: Resolution, fullscreen, resolution scale, renderer,
+     GPU selector, MSAA mode, character shadows, FXAA, texture filtering, and
+     Guest V-Sync.
+   - **INPUT**: Keyboard bindings (two keys per controller input) and player 1
+     SDL3 controller remapping.
+   - **SAVE EDITOR**: Built-in editor for `ups.dat` (see [Save editor](#save-editor)).
+
+Saves are written to `userdata/` next to the launcher. Every time the launcher
+opens, it backs up `userdata/` to `save-backup/`, replacing the previous backup.
+
+### Save editor
+
+**Save Editor** opens the save the recomp uses (or another `ups.dat` via
+**Choose File...**). It edits each girl's money and inventory, collections, and
+total play time. Nothing is written until you press **Save**, and
+**Backup Save...** copies your saves to a folder you choose. **Information**
+explains every control. The file format (derived from reverse engineering the
+classic 2012 DOAX2 save editor format) is documented in
+[docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md).
+
+## Renderers
+
+Choose the renderer under **Renderer** on the launcher's **Graphics Settings**
+page.
+
+| Renderer | Use it for |
+|---|---|
+| **Vulkan (Native)** | Default and recommended. Draws the game's render passes directly on Vulkan, writes screen copies straight into destination textures, uses a dedicated present queue (`GuestOutputSyncPool`) with timeline semaphores, strict FIFO VSync, and async occlusion queries (`OcclusionQueryRing`). |
+| **Vulkan (Emulated)** | Original Xbox 360 EDRAM emulation path over Vulkan. Use it as a fallback if something renders incorrectly on Vulkan (Native). |
+
+See [docs/NATIVE-RENDERER.md](docs/NATIVE-RENDERER.md) for architecture details
+and runtime CVars.
+
+## Controls
+
+Xbox, PlayStation, Nintendo Switch, and standard Linux evdev/hidraw controllers
+work via SDL3. The game reads face buttons by position, so the bottom face
+button (Xbox A, PlayStation Cross, Switch B) confirms.
+
+The keyboard also works alongside a connected controller:
+
+| Controller | Default key |
+| --- | --- |
+| Start / Back | Enter / Tab |
+| A / B / X / Y | Space / Backspace / F / R |
+| LB / RB / LT / RT | Q / E / Z / C |
+| Left stick (click) | W A S D (V) |
+| Right stick (click) | I J K L (H) |
+| D-pad | Arrow keys |
+
+Customize bindings and reset to defaults on the launcher's **INPUT** page.
+
+## Network access
+
+Both `doax2` and `CCs-DOAX2-Linux-Recomp-Launcher` stay completely offline by
+default. Every Xbox 360 guest network call is blocked in the runtime
+(`guest_network=false`), so the game never opens a socket or listening port,
+and the Linux launcher makes zero network requests. See
+[docs/NETWORK.md](docs/NETWORK.md) for details and how developers can re-enable
+guest sockets locally.
+
+## System requirements
+
+- **OS**: 64-bit x86_64 Linux (tested on CachyOS / Arch Linux)
+- **CPU**: x86_64 with AVX2 (AVX-512 is not required); 6-core desktop CPU or better recommended for 60 FPS
+- **GPU**: Vulkan 1.3+ capable GPU with current drivers:
+  - NVIDIA: proprietary driver (`nvidia-utils` + Open Kernel Module for RTX 50-series)
+  - AMD: Mesa RADV (`vulkan-radeon`)
+  - Intel: Mesa ANV (`vulkan-intel`)
+- **Memory**: 8 GB minimum, 16 GB recommended
+- **Storage**: About 7 GB free (extracted disc is ~6.2 GB)
+- **Desktop libraries**: GTK 3, Cairo, Pango, SDL3, PipeWire / PulseAudio / ALSA, Vulkan loader
+
+### Tested system
+
+| Component | Configuration |
+|---|---|
+| **OS / Kernel** | CachyOS x86_64 (Linux 7.4) |
+| **CPU** | AMD Ryzen 7 5700X3D (8 cores / 16 threads) |
+| **GPU** | NVIDIA GeForce RTX 5090 (32 GB, NVIDIA proprietary driver 620.85.02, Vulkan 1.4) |
+| **Memory** | 64 GB RAM |
+| **Display / Audio** | X11 (4K 60 Hz primary display), PipeWire 48 kHz |
+| **Verified results** | Locked 60.0 FPS in Vulkan (Native) across 4K fullscreen / up to 4x internal resolution (5120x2880) in shops, menus, and beach volleyball |
+
+## Documentation & architecture
+
+- [ARCHITECTURE.md](ARCHITECTURE.md): End-to-end system map across SDK, Vulkan renderer, 60 FPS hooks, launcher seam, and test architecture
+- [CONTRIBUTING.md](CONTRIBUTING.md): Linux-only contribution scope, bug reporting, AI-disclosure policy, and PR verification checklist
+- [GLOSSARY.md](GLOSSARY.md): Authoritative domain and architecture vocabulary
+- [docs/BUILDING.md](docs/BUILDING.md): Complete Linux dependency and build instructions
+- [docs/LINUX.md](docs/LINUX.md): Multi-GPU selection, presentation pacing, audio, input, and troubleshooting
+- [docs/NATIVE-RENDERER.md](docs/NATIVE-RENDERER.md): In-band `DXNR` markers, Vulkan screen copies, and performance architecture
+- [docs/NETWORK.md](docs/NETWORK.md): Guest socket blocking and local-only IPC model
+- [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md): Binary layout of `ups.dat`
+- [docs/adr/](docs/adr/): Architecture Decision Records (`0001` through `0004`)
+- [CHANGELOG.md](CHANGELOG.md): Release history
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `src/` | Game runtime (`main.cpp`, `doax2_app.h`, `doax2_60fps.cpp`, `doax2_d3d_trace.cpp`, extracted subsystems for photos, money, music bridge, FMV skip, gimbal fix, census, and paths) |
+| `src/launcher/` | Modular native Linux launcher: GUI-free `doax2_launcher_core` static library and GTK3/Cairo/SDL3 `doax2_public_launcher` |
+| `resources/launcher/` | Launcher art (`background.jpg`, `logo.png`, `icon.png`, controller and photo examples) embedded at build time |
+| `resources/readme/` | Game logo shown at the top of this page |
+| `config/`, `doax2_manifest.toml` | ReXGlue code generation manifest (function boundaries, fibers) |
+| `patches/rexglue-sdk/` | Unified Linux patch (`0001-doax2-linux-runtime.patch`) on top of ReXGlue SDK v0.10.0 |
+| `sdk/rexglue-sdk/` | ReXGlue SDK v0.10.0 (git submodule) |
+| `scripts/` | Linux setup, ISO extraction, codegen, build, asset embedding, personal-data scan, and analysis helpers |
+| `tests/`, `tools/` | Host-side CTests (9 targets) and `stfs_extract` utility |
+| `docs/`, `GLOSSARY.md` | Build, Linux runtime, renderer, network, release, save format, ADRs (`docs/adr/`), glossary, and development notes (`docs/notes/`) |
+| `.agents/skills/verify-doax2/` | Project-local end-to-end verification skill, helper scripts, and feature map |
+| `game/` | Your extracted game files go here (ignored by git) |
+
+## Credits & upstream
+
+Huge thanks to **hibikifukui22** and the upstream DOAX2 Recomp contributors for
+creating the original Dead or Alive Xtreme 2 static recompilation project, 60
+FPS timing research, native renderer markers, and save editor foundation.
+
+This repository is a dedicated **Linux-only** port. **Looking for Windows?**
+Please visit the original upstream repository:
+[https://github.com/hibikifukui22/Dead-or-Alive-Xtreme-2-Recompilation](https://github.com/hibikifukui22/Dead-or-Alive-Xtreme-2-Recompilation).
+
+Thanks also to Tom Clay and contributors for the
+[ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) and to Ben Vanik and the
+Xenia contributors.
+
+## License
+
+The port's own code is BSD 3-Clause (see [LICENSE](LICENSE)); it covers only
+material owned by the project's contributors and grants no rights to the
+game. Third-party components keep their own licenses, listed in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
