@@ -42,6 +42,21 @@ Title updates are not supported.
 See [docs/BUILDING.md](docs/BUILDING.md) for full package requirements and
 [docs/LINUX.md](docs/LINUX.md) for Vulkan, multi-GPU, audio, and desktop notes.
 
+### Automatic install (recommended)
+
+```bash
+git clone --recurse-submodules https://github.com/Synergyart/CCs-DOAX2-Linux-Recomp.git
+cd CCs-DOAX2-Linux-Recomp
+./install.sh "path/to/Dead or Alive Xtreme 2.iso"
+```
+
+`install.sh` checks required Linux build dependencies and runs SDK setup, ISO
+extraction, code generation, configuration, compilation, host tests, and the
+launcher automatically. If `game/default.xex` is already extracted, run
+`./install.sh` without an ISO argument (see `./install.sh --help` for options).
+
+### Manual step-by-step install
+
 ```bash
 git clone --recurse-submodules https://github.com/Synergyart/CCs-DOAX2-Linux-Recomp.git
 cd CCs-DOAX2-Linux-Recomp
@@ -172,6 +187,7 @@ guest sockets locally.
 | `config/`, `doax2_manifest.toml` | ReXGlue code generation manifest (function boundaries, fibers) |
 | `patches/rexglue-sdk/` | Unified Linux patch (`0001-doax2-linux-runtime.patch`) on top of ReXGlue SDK v0.10.0 |
 | `sdk/rexglue-sdk/` | ReXGlue SDK v0.10.0 (git submodule) |
+| `install.sh` | Automatic one-command Linux installer (SDK setup, ISO extraction, codegen, build, CTest, and launcher startup) |
 | `scripts/` | Linux setup, ISO extraction, codegen, build, asset embedding, personal-data scan, and analysis helpers |
 | `tests/`, `tools/` | Host-side CTests (9 targets) and `stfs_extract` utility |
 | `docs/`, `GLOSSARY.md` | Build, Linux runtime, renderer, network, release, save format, ADRs (`docs/adr/`), glossary, and development notes (`docs/notes/`) |

@@ -23,6 +23,22 @@ sudo pacman -S --needed base-devel git cmake ninja clang lld pkgconf python \
 - Your own Dead or Alive Xtreme 2 Xbox 360 retail disc image (`.iso`) or
   extracted disc files (see supported `default.xex` SHA-256 in [README.md](../README.md))
 
+## Automatic install
+
+After installing the prerequisite packages above, run the full setup, ISO
+extraction, code generation, build, test suite, and launcher in one command:
+
+```bash
+git clone --recurse-submodules https://github.com/Synergyart/CCs-DOAX2-Linux-Recomp.git
+cd CCs-DOAX2-Linux-Recomp
+./install.sh "path/to/Dead or Alive Xtreme 2.iso"
+```
+
+If your game files are already extracted in `game/` (or `extracted game files
+here/`), run `./install.sh` without an argument. Useful flags include `-j <N>`,
+`--skip-sdk-build`, `--skip-tests`, and `--no-launch` (see `./install.sh --help`).
+Or follow the manual step-by-step instructions below.
+
 ## 1. Clone and set up the SDK
 
 ```bash
