@@ -14,6 +14,7 @@
 #include "doax2_fps_telemetry.h"
 #include "doax2_native60_phase.h"
 #include "doax2_native60_keyframe.h"
+#include "doax2_native60_jetski.h"
 #include "doax2_d3d_trace.h"
 #include "doax2_census.h"
 #include "doax2_fmv_skip.h"
@@ -1500,27 +1501,34 @@ void ScanNative60Counters(uint8_t* base, uint32_t mode, uint32_t index) {
 // of the game step, so the whole race ran at double speed at 60 Hz (census
 // log 189). With the base speed scaled, halve that constant in place.
 void ApplyNative60PhysicsStep(uint8_t* base) {
-  constexpr uint32_t kPhysicsStep = 0x823EC120;
+  struct PhysicsConst {
+    uint32_t address;
+    float original;
+    const char* label;
+  };
+  static constexpr std::array<PhysicsConst, 2> kConsts = {{
+      {0x823EC120u, 1.0f / 120.0f, "step"},
+      {0x823EC498u, 1.0f / 240.0f, "half-step"},
+  }};
   const float scale = float(REXCVAR_GET(doax2_native60_tick_scale));
-  if (scale != 0.5f) return;
-  constexpr float kOriginal = 1.0f / 120.0f;
-  const float current = Native60LoadFloat(base, kPhysicsStep);
-  if (std::fabs(current - kOriginal) > 1e-7f) return;
-  // The constant lives in a read-only page of the title image (a direct
-  // store faulted, log 190); unprotect that one host page for the write.
   static bool failed = false;
   if (failed) return;
   const uintptr_t page_size = uintptr_t(sysconf(_SC_PAGESIZE));
-  void* page = reinterpret_cast<void*>(uintptr_t(base + kPhysicsStep) & ~(page_size - 1));
-  if (mprotect(page, page_size, PROT_READ | PROT_WRITE) != 0) {
-    failed = true;
-    REXLOG_INFO("DOAX2 native60 physics step: mprotect failed ({}: {})",
-                errno, std::strerror(errno));
-    return;
+  for (const auto& entry : kConsts) {
+    const float current = Native60LoadFloat(base, entry.address);
+    const auto target = doax2::ResolveNative60PhysicsStepTarget(current, entry.original, scale);
+    if (!target) continue;
+    void* page = reinterpret_cast<void*>(uintptr_t(base + entry.address) & ~(page_size - 1));
+    if (mprotect(page, page_size, PROT_READ | PROT_WRITE) != 0) {
+      failed = true;
+      REXLOG_INFO("DOAX2 native60 physics {}: mprotect failed ({}: {})",
+                  entry.label, errno, std::strerror(errno));
+      return;
+    }
+    REX_STORE_U32(entry.address, std::bit_cast<uint32_t>(*target));
+    REXLOG_INFO("DOAX2 native60 physics {} scaled: {} -> {}", entry.label, current,
+                Native60LoadFloat(base, entry.address));
   }
-  REX_STORE_U32(kPhysicsStep, std::bit_cast<uint32_t>(kOriginal * scale));
-  REXLOG_INFO("DOAX2 native60 physics step scaled: {} -> {}", current,
-              Native60LoadFloat(base, kPhysicsStep));
 }
 
 // Diagnostic: confirm the jet-ski racer physics runs outside script fibers
@@ -6052,52 +6060,108 @@ REX_HOOK_RAW(sub_82631908) {
     REX_STORE_U32(record + 676, before676);
   }
   const float after744 = std::bit_cast<float>(REX_LOAD_U32(record + 744));
+  const float mid744 = doax2::HalfNative60JetLean(before744, after744);
   if (std::isfinite(after744) && std::isfinite(before744))
-    REX_STORE_U32(record + 744, std::bit_cast<uint32_t>(before744 + (after744 - before744) * 0.5f));
+    REX_STORE_U32(record + 744, std::bit_cast<uint32_t>(mid744));
   if (forced) {
     steer[index] = double(int32_t(REX_LOAD_U32(record + 796)));
     return;
   }
-  // Target exactly as 82631908 computes it (stick x at +740, lean +744).
   const float stick = std::bit_cast<float>(REX_LOAD_U32(record + 740));
-  const float target = float(float(std::fma(double(stick), double(Native60LoadFloat(base, 0x821CE820)),
-                                             double(float(after744 * Native60LoadFloat(base, 0x821CD678))))) *
-                             Native60LoadFloat(base, 0x823EBF24));
-  if (!std::isfinite(target)) return;
-  double& state = steer[index];
-  if (std::fabs(state - double(before796)) >= 1.0) state = double(before796);
+  const float target = doax2::ComputeNative60JetSteerTarget(
+      stick, mid744, Native60LoadFloat(base, 0x821CE820),
+      Native60LoadFloat(base, 0x821CD678), Native60LoadFloat(base, 0x823EBF24));
   const float rate = std::fabs(target) > float(std::abs(before796)) ? Native60LoadFloat(base, 0x821CB088)
                                                                       : Native60LoadFloat(base, 0x82200B40);
-  if (!(rate > 0.0f && rate <= 1.0f)) return;
   const double round = double(Native60LoadFloat(base, 0x820BD90C));
-  // The original stops short of the target where one step rounds back to
-  // the current value (full lock 157 for target 159.9, not 160); stop at
-  // the same integer so full lock and the turn it produces match.
-  const double original = double(before796) + (double(target) - double(before796)) * double(rate);
-  const int32_t original_next = int32_t(original >= 0.0 ? original + round : original - round);
-  int32_t value;
-  if (original_next == before796) {
-    state = double(before796);
-    value = before796;
-  } else {
-    // Turn-in (growing toward the target) is 30% quicker than the original
-  // by request; easing back keeps the original response.
-  const bool growing = std::fabs(target) > float(std::abs(before796));
-  const double response = std::min(0.95, double(rate) * (growing ? 1.3 : 1.0));
-  state += (double(target) - state) * (1.0 - std::sqrt(1.0 - response));
-    value = int32_t(state >= 0.0 ? state + round : state - round);
-    // Never step past where the original step would land.
-    if ((original_next > before796 && value > original_next) ||
-        (original_next < before796 && value < original_next)) {
-      value = original_next;
-      state = double(value);
-    }
-  }
+  const auto step = doax2::StepNative60JetSteer(before796, steer[index], target, rate, round);
+  if (!step) return;
+  steer[index] = step->state;
+  const int32_t value = step->value;
   REX_STORE_U32(record + 796, uint32_t(value));
   REX_STORE_U32(record + 780, std::bit_cast<uint32_t>(float(value) * Native60LoadFloat(base, 0x823EBF20)));
   if (++calls <= 4 || calls % 3600 == 0)
     REXLOG_INFO("DOAX2 native60 jet controls paced: calls={} racer={} steer {}->{} target={:.2f} rate={:.4f} round={:.3f}",
                 calls, index, before796, value, target, rate, round);
+}
+
+REX_EXTERN(__imp__sub_82637B98);
+REX_HOOK_RAW(sub_82637B98) {
+  const uint32_t racer = ctx.r3.u32;
+  const uint32_t caller = uint32_t(ctx.lr);
+  const auto caller_cfg = doax2::JetSpeedCallerConfig(caller);
+  if (!Native60JetControlsHalf() || !Native60JetRaceActive() || !racer || !caller_cfg) {
+    __imp__sub_82637B98(ctx, base);
+    return;
+  }
+  std::array<float, 3> raw_vel{};
+  std::array<float, 3> prev_vel{};
+  for (uint32_t i = 0; i < 3; ++i) {
+    raw_vel[i] = Native60LoadFloat(base, racer + 1888u + 4u * i);
+    prev_vel[i] = Native60LoadFloat(base, racer + caller_cfg->prev_vel_offset + 4u * i);
+  }
+  const auto fix = doax2::ComputeNative60JetVelocityFix(raw_vel, prev_vel, caller_cfg->freq);
+  if (fix) {
+    for (uint32_t i = 0; i < 3; ++i) {
+      REX_STORE_U32(racer + 1888u + 4u * i, std::bit_cast<uint32_t>(fix->vel[i]));
+      REX_STORE_U32(racer + 1904u + 4u * i, std::bit_cast<uint32_t>(fix->accel[i]));
+    }
+  }
+  __imp__sub_82637B98(ctx, base);
+  if (fix) {
+    const float raw_speed = Native60LoadFloat(base, racer + 1852u);
+    const float game_step = Native60LoadFloat(base, kNative60GameStep);
+    if (const auto fixed_speed = doax2::CancelNative60JetSpeedGameStep(raw_speed, game_step)) {
+      REX_STORE_U32(racer + 1852u, std::bit_cast<uint32_t>(*fixed_speed));
+    }
+    static uint64_t calls = 0;
+    if (++calls <= 4 || calls % 36000 == 0) {
+      REXLOG_INFO("DOAX2 native60 jet vel paced: calls={} lr={:08X} speed={:.2f} vspeed={:.2f}",
+                  calls, caller, Native60LoadFloat(base, racer + 1852u),
+                  Native60LoadFloat(base, racer + 1856u));
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_826329B0);
+REX_HOOK_RAW(sub_826329B0) {
+  if (!Native60JetControlsHalf() || !Native60JetRaceActive()) {
+    __imp__sub_826329B0(ctx, base);
+    return;
+  }
+  const uint32_t racer_base = REX_LOAD_U32(0x82B498D4u);
+  const bool valid_base = racer_base >= 0x40000000u && racer_base < 0xA0000000u;
+  std::array<float, 4> before1640{};
+  if (valid_base) {
+    for (uint32_t k = 0; k < 4; ++k) {
+      before1640[k] = Native60LoadFloat(base, racer_base + 2528u * k + 1640u);
+    }
+  }
+  __imp__sub_826329B0(ctx, base);
+  if (!valid_base) return;
+  for (uint32_t k = 0; k < 4; ++k) {
+    const uint32_t racer = racer_base + 2528u * k;
+    if (REX_LOAD_U32(racer + 1792u) == 0) continue;
+    for (uint32_t i = 0; i < 3; ++i) {
+      if (const auto h = doax2::HalfNative60JetOmegaComponent(
+              Native60LoadFloat(base, racer + 224u + 4u * i))) {
+        REX_STORE_U32(racer + 224u + 4u * i, std::bit_cast<uint32_t>(*h));
+      }
+      if (const auto h = doax2::HalfNative60JetOmegaComponent(
+              Native60LoadFloat(base, racer + 256u + 4u * i))) {
+        REX_STORE_U32(racer + 256u + 4u * i, std::bit_cast<uint32_t>(*h));
+      }
+    }
+    if (const auto paced = doax2::PaceNative60JetBankRoll(
+            before1640[k], Native60LoadFloat(base, racer + 1640u))) {
+      REX_STORE_U32(racer + 1640u, std::bit_cast<uint32_t>(*paced));
+    }
+  }
+  static uint64_t calls = 0;
+  if (++calls <= 4 || calls % 3600 == 0) {
+    REXLOG_INFO("DOAX2 native60 jet physics pre-step paced: calls={} base={:08X}",
+                calls, racer_base);
+  }
 }
 
 // Niki Marina water (logs 280/284): 82659568 is called once per update for
@@ -7221,6 +7285,15 @@ REX_HOOK_RAW(sub_826496A0) {
   const bool active = native60_jet_clock.Begin(base);
   __imp__sub_826496A0(ctx, base);
   if (active) native60_jet_clock.End(base);
+}
+
+Native60HeldCounters<4> native60_jet_race_timers{
+    "82646CB0", {0x83CA4FD0u, 0x83CA4FD4u, 0x83CA4FD8u, 0x83CA4FDCu}};
+REX_EXTERN(__imp__sub_82646CB0);
+REX_HOOK_RAW(sub_82646CB0) {
+  const bool active = native60_jet_race_timers.Begin(base);
+  __imp__sub_82646CB0(ctx, base);
+  if (active) native60_jet_race_timers.End(base);
 }
 
 // Screen/sequence manager 834BCFE0: 825A0FD8 advances +48 (total frames)

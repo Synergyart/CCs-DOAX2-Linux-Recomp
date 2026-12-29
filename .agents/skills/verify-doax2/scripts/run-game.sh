@@ -85,8 +85,10 @@ printf 'buttons=0 lx=0 ly=0\n' > "$PAD_FILE"
 rm -f "$CAP_REQ" "$LOG_FILE" "$ERR_FILE"
 
 ENGINE_60="true"
+REFRESH_RATE="120"
 if [[ "$FPS_MODE" == "30" ]]; then
     ENGINE_60="false"
+    REFRESH_RATE="60"
 fi
 
 ARGS=(
@@ -114,7 +116,7 @@ ARGS=(
     "--gpu_native_transfer_elision=true"
     "--d3d12_doax2_incremental_resolve=true"
     "--vsync=true"
-    "--video_mode_refresh_rate=120"
+    "--video_mode_refresh_rate=$REFRESH_RATE"
     "--vblank_counter_rate_multiplier=1"
     "--doax2_engine_60fps=$ENGINE_60"
     "--doax2_shadow_quality=3"
