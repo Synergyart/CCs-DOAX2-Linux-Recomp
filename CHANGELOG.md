@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.0.3
+
+60 FPS gameplay parity fixes for Jet Ski (Marine Race) and Beach Volleyball, plus a one-command Linux installer script.
+
+### Automatic Linux Installer
+
+- **One-command setup script (`install.sh`)**: Checks required Linux x86_64 tools and libraries (`clang`, `lld`, `cmake`, `ninja`, `python3`, `gtk3`, `sdl3`, `vulkan`), validates or prompts for the Xbox 360 `.iso` (skipping extraction when `game/default.xex` already exists), and runs SDK setup, ISO extraction, code generation, configuration, build, CTest, and `CCs-DOAX2-Linux-Recomp-Launcher` automatically.
+- Updated `README.md` and `docs/BUILDING.md` with automatic install instructions and CLI options (`-j`, `--preset`, `--build-dir`, `--skip-sdk-build`, `--skip-tests`, `--no-launch`).
+
+### Jet Ski (Marine Race) 60 FPS Parity
+
+- **Smooth steering, drag, and top-speed parity (`src/doax2_native60_jetski.h`, `src/doax2_60fps.cpp`)**:
+  - Fixed halved `vel_1888` water drag (`sub_82637B98`), restoring 60 FPS top speed from ~77 mph to the 30 FPS baseline (~67-69 mph) and eliminating excess hull resistance against gentle stick deflections.
+  - Removed the artificial `1.3x` turn-in boost in `sub_82631908` and applied the halved shoulder-lean value when computing the target steering angle.
+  - Scaled unpaced direct angular-velocity additions (`r31+224` low-speed/trigger lean and `r31+256` airborne/wave-cresting spin) and `r31+1640` carve bank roll-in in `sub_826329B0`, and halved the recovery quaternion half-step (`0x823EC498`) alongside `0x823EC120` in `ApplyNative60PhysicsStep`.
+  - Paced the Marine Race HUD timer (`sub_82646CB0`) so race clocks, lap splits, and finish times run at 1.0x real time.
+
+### Beach Volleyball 60 FPS Parity
+
+- **Gameplay, input, and timing parity (`src/doax2_native60_volleyball_gameplay.h`, `src/doax2_60fps.cpp`)**:
+  - Restored 30 FPS input feel by pacing button tap-vs-hold thresholds (`sub_82680C70`, `166.7 ms`), pre-input lookback buffers (`sub_82681368`), and double-hit fault debounce windows (`sub_82693018`, `100 ms`).
+  - Fixed 2x receive/set/dive interpolation surge (`sub_82690970`), 2x blocker air velocity/net approach and squared falling damping (`sub_8268D258`), 2x player yaw overshoot on motions `817..837` (`sub_8268D840`, `sub_8268E658`, `sub_82679A30`), and halved AI defensive crouch timeouts (`sub_82678BF0`).
+  - Fixed block-touch collision gating during slow-motion spikes (`sub_82690160`), spike jump-frame pre-holding (`sub_8268CAB0`), slow-motion ramp Step 0 (`sub_8268B3D8`), AI and held countdown `1 -> 0` transitions, and Beach Volleyball animation cross-fades (`sub_82513930`); removed non-1.0x overrides (`doax2_volley_serve_press_delay=0.0`, `doax2_volley_spike_power_leniency=0`, and `+2.0 s` `outro_extra`).
+- **Instant Replay, camera, rumble, and pacing parity (`src/doax2_native60_volleyball_fx.h`, `src/doax2_60fps.cpp`)**:
+  - Restored full 10-second Instant Replay capture, rewind markers, slow-mo ramp, and smooth interpolated 60 FPS playback (`sub_82502880`, `sub_82502ED8`).
+  - Paced Beach Volleyball camera smoothing, Mode 4 transitions, shake, and manual orbit (`sub_82417358`, `sub_824173E0`, `sub_8242F530`, `sub_8241C360`, `sub_8241BFE0`, `sub_8241E330`, guarded to `Native60VolleyballActive`), Phase 2/4/5/6/7 serve-prep and intermission timers (`sub_826885F8`, `sub_826888F0`, `sub_82688BA0`, `sub_82688DD8`, `sub_826890F0`), controller rumble (`sub_826F3C90`), voice cooldowns with duplicate-taunt prevention (`sub_8268EE68`), and remaining ball/HUD/FX timers.
+
+### Testing & Tooling
+
+- Expanded `tests/native60_phase_test.cpp` with host unit tests covering all new Jet Ski and Beach Volleyball 60 FPS helpers.
+- Fixed `.agents/skills/verify-doax2/scripts/run-game.sh` `--fps 30` refresh rate (`60` Hz) and enabled engine frame-rate telemetry logging in 30 FPS mode.
+
 ## 1.0.0
 
 Initial standalone Linux x86_64 release of **CC's DOAX2 Linux Recomp**.
