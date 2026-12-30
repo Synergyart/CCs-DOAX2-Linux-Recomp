@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.0.5
+
+Tug-of-War 60 FPS parity fixes and Save Editor Vacation & Minigames scheduling controls.
+
+### Tug-of-War 60 FPS Parity
+
+- **Gameplay, mash balance, and physics parity (`src/doax2_native60_tugofwar.h`, `src/doax2_60fps.cpp`)**:
+  - Fixed halved human mash recovery bursts in `sub_826A2580` so each A press in clinches and edge recovery grants the full `+1.0` animation frame boost matching 30 FPS.
+  - Replaced the blunt alternate-frame CPU skip hook in `sub_826A2670` with decoupled hooks on `sub_826A2670`, `sub_826A2818`, and `sub_826A2B68`, eliminating 50% dropped 1-frame opponent reactions and halved CPU mash bursts while keeping 30 Hz AI cadence.
+  - Restored the 200 ms human pre-input lookback buffer in `sub_826A3238` (`max_age = 12` at 60 Hz).
+  - Fixed inverted rope damping (`damping^4`), gravity/solver stiffness, and squared underwater drag (`sub_825E9C58`, `sub_825E9E48`, `sub_825B1348`) via race-free 30 Hz simulation with smooth 60 Hz midpoint interpolation and live endpoint pinning.
+- **Camera, animations, banners, and transition pacing (`src/doax2_60fps.cpp`)**:
+  - Extended shared camera smoothing/shake/impulse pacing and skeletal cross-fades (`sub_82513930`, `sub_8250DCF0`, `sub_8250D5F8`) to Tug-of-War, and halved Mode 12 fall FOV zoom (`sub_8242E3F8`).
+  - Paced Controls/How-to-Play card dismissal (`sub_824FF258`), `READY`/`GO!!`/`WINNER` banners (`sub_824F3740`, `sub_824F3890`, `sub_824F40D0`), round-transition water-wall wipes (`sub_826B2890`), winner float splashes (`sub_826A0C48`, `sub_825EEF00`), screen fades (`sub_824DABF0`), and phase/HUD/payout timers (`sub_8269FB38`, `sub_8269FCE0`, `sub_8269FF40`, `sub_826A02B0`, `sub_826A0450`, `sub_826A0608`).
+
+### Save Editor: Vacation & Minigames
+
+- **GUI-free core API (`src/launcher/save_core.{h,cpp}`, `docs/SAVE_FORMAT.md`)**:
+  - Added per-girl Minigame Ticket bitmask helpers (`Butt Battle`, `Tug-of-War`, `Beach Flags`, `Water Slide`) and `UnlockAllMinigameTickets`, preserving swimsuit completion bit `0x10`.
+  - Added `InspectVacation`, `SetVacationDayTime` (Day `1-14`, `Morning`/`Noon`/`Evening`/`Night`, syncing both time-slot bytes and ensuring a valid hotel ID at Night), and `PrepareMinigame` presets for all 8 minigame categories (`Tug-of-War`, `Butt Battle`, `Pool Hopping`, `Water Slide`, `Beach Flags`, `Beach Volleyball`, `Marine Race / Jet Ski`, and `Casino`) with symmetric partner enforcement and exact opponent counts.
+- **Native Save Editor `VACATION` tab (`src/launcher/save_editor_ui.{h,cpp}`)**:
+  - Added a dedicated `VACATION` tab with per-girl ticket checkboxes, `UNLOCK ALL TICKETS (ALL GIRLS)`, Day/Time of Day controls, an 8-preset `Force Minigame Available` dropdown with location instructions, staged-until-`SAVE` dirty tracking, and updated `INFORMATION` help text.
+
+### Testing & Tooling
+
+- Added unit tests for all Tug-of-War 60 FPS helpers in `tests/native60_phase_test.cpp` and all Vacation/Minigame `save_core` presets and invariants in `tests/launcher_core_test.cpp`.
+- Added scratch-only `.agents/skills/verify-doax2/scripts/prepare-save-minigame.py` and `--prepare-minigame <preset>` support to `.agents/skills/verify-doax2/scripts/run-game.sh` (operating only on disposable `/tmp` save copies).
+
 ## 1.0.3
 
 60 FPS gameplay parity fixes for Jet Ski (Marine Race) and Beach Volleyball, plus a one-command Linux installer script.
