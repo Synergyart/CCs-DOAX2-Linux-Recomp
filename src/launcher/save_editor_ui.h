@@ -24,7 +24,7 @@ class SaveEditor {
              const std::function<void()>& on_leave);
 
  private:
-  enum class Tab { kGirls, kCollections, kGeneral };
+  enum class Tab { kGirls, kCollections, kVacation, kGeneral };
 
   struct NumberEdit {
     int key = -1;
@@ -35,6 +35,8 @@ class SaveEditor {
   };
 
   void SetNote(std::string text, bool error = false);
+  void SetVacationFeedback(std::string text, bool error = false);
+  void ClearVacationState();
   void CommitNumberEdit();
   void ScrollGuide(double delta);
   bool ConfirmDiscard(GtkWindow* parent, const char* action, bool game_running);
@@ -47,7 +49,9 @@ class SaveEditor {
   void PaintSlotDetails(DrawContext& ctx, const RectF& area);
   void PaintGirls(DrawContext& ctx);
   void PaintCollections(DrawContext& ctx);
+  void PaintVacation(DrawContext& ctx);
   void PaintGeneral(DrawContext& ctx);
+  void DrawVacationDropdownOverlay(DrawContext& ctx);
   void DrawItemPickerOverlay(DrawContext& ctx);
   void DrawGuideOverlay(DrawContext& ctx);
 
@@ -68,6 +72,12 @@ class SaveEditor {
   double guide_max_scroll_ = 0.0;
   std::string note_;
   bool note_error_ = false;
+  doax2_save::MinigamePreset minigame_preset_ = doax2_save::MinigamePreset::kTugOfWar;
+  bool tod_menu_ = false;
+  bool preset_menu_ = false;
+  std::string vacation_feedback_;
+  bool vacation_feedback_error_ = false;
+  bool vacation_feedback_saved_ = false;
   NumberEdit number_;
   int number_hit_ = -1;
 };

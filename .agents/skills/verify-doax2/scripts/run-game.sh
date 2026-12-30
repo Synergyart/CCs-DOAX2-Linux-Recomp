@@ -13,6 +13,7 @@ FULLSCREEN="false"
 FPS_MODE="60"
 HIRES_PHOTOS="true"
 SEED_USERDATA="empty"
+PREPARE_MINIGAME=""
 RUN_LOCALE="C.UTF-8"
 WAIT_TIMEOUT="30"
 
@@ -27,10 +28,11 @@ while [[ $# -gt 0 ]]; do
         --fps) FPS_MODE="$2"; shift 2 ;;
         --hires-photos) HIRES_PHOTOS="$2"; shift 2 ;;
         --seed-userdata) SEED_USERDATA="$2"; shift 2 ;;
+        --prepare-minigame) PREPARE_MINIGAME="$2"; shift 2 ;;
         --locale) RUN_LOCALE="$2"; shift 2 ;;
         --timeout) WAIT_TIMEOUT="$2"; shift 2 ;;
         -h|--help)
-            echo "Usage: $0 [--run-id <id>] [--gpu <sel>] [--scale <1-4>] [--width <w>] [--height <h>] [--fullscreen <true|false>] [--fps <30|60>] [--hires-photos <true|false>] [--seed-userdata <empty|path>] [--locale <loc>]"
+            echo "Usage: $0 [--run-id <id>] [--gpu <sel>] [--scale <1-4>] [--width <w>] [--height <h>] [--fullscreen <true|false>] [--fps <30|60>] [--hires-photos <true|false>] [--seed-userdata <empty|path>] [--prepare-minigame <preset>] [--locale <loc>]"
             exit 0
             ;;
         *)
@@ -39,6 +41,11 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+if [[ -n "$PREPARE_MINIGAME" && "$SEED_USERDATA" == "empty" ]]; then
+    echo "--prepare-minigame requires --seed-userdata <path> (cannot use --seed-userdata empty)" >&2
+    exit 1
+fi
 
 STATE_DIR="/tmp/doax2-verify-state-$RUN_ID"
 EVIDENCE_DIR="$REPO_ROOT/out/verify-evidence/$RUN_ID"
@@ -63,6 +70,20 @@ else
         exit 1
     fi
     cp -a "$SEED_PATH" "$USER_ROOT"
+    if [[ -n "$PREPARE_MINIGAME" ]]; then
+        UPS_DAT="$(find "$USER_ROOT" -type f -iname "ups.dat" -printf '%T@ %p\n' 2>/dev/null | sort -rn | awk 'NR==1 {sub(/^[^ ]+ /, ""); print}')"
+        if [[ -z "$UPS_DAT" || ! -f "$UPS_DAT" ]]; then
+            rm -rf "$STATE_DIR"
+            rmdir "$EVIDENCE_DIR" 2>/dev/null || true
+            echo "No ups.dat found in disposable userdata copy: $USER_ROOT" >&2
+            exit 1
+        fi
+        if ! python3 "$SCRIPT_DIR/prepare-save-minigame.py" "$UPS_DAT" "$PREPARE_MINIGAME"; then
+            rm -rf "$STATE_DIR"
+            rmdir "$EVIDENCE_DIR" 2>/dev/null || true
+            exit 1
+        fi
+    fi
 fi
 
 GAME_ROOT=""

@@ -76,11 +76,244 @@ void DrawCollectionMark(cairo_t* cr, const RectF& r, int status) {
   }
 }
 
+std::string FormatMoney(std::uint32_t value) {
+  const std::string raw = std::to_string(value);
+  std::string out;
+  const std::size_t n = raw.size();
+  for (std::size_t i = 0; i < n; ++i) {
+    if (i > 0 && (n - i) % 3 == 0) out.push_back(',');
+    out.push_back(raw[i]);
+  }
+  return out;
+}
+
+const char* PresetOptionLabel(MinigamePreset preset) {
+  switch (preset) {
+    case MinigamePreset::kTugOfWar:
+      return "Tug-of-War";
+    case MinigamePreset::kButtBattle:
+      return "Butt Battle";
+    case MinigamePreset::kPoolHopping:
+      return "Pool Hopping";
+    case MinigamePreset::kWaterSlide:
+      return "Water Slide";
+    case MinigamePreset::kBeachFlags:
+      return "Beach Flags";
+    case MinigamePreset::kBeachVolleyball:
+      return "Beach Volleyball";
+    case MinigamePreset::kMarineRace:
+      return "Marine Race / Jet Ski";
+    case MinigamePreset::kCasino:
+      return "Casino (Night Hotel)";
+  }
+  return "Unknown";
+}
+
+const char* PresetVenueTag(MinigamePreset preset) {
+  switch (preset) {
+    case MinigamePreset::kTugOfWar:
+    case MinigamePreset::kButtBattle:
+    case MinigamePreset::kPoolHopping:
+      return "Pool";
+    case MinigamePreset::kWaterSlide:
+      return "Brilliant Jungle";
+    case MinigamePreset::kBeachFlags:
+    case MinigamePreset::kBeachVolleyball:
+      return "Niki Beach";
+    case MinigamePreset::kMarineRace:
+      return "Niki Marina";
+    case MinigamePreset::kCasino:
+      return "Night Hotel -> Casino";
+  }
+  return "";
+}
+
+void DrawTicketCheckboxRow(DrawContext& ctx, const RectF& r, const char* title, const char* venue,
+                           bool checked, std::function<void()> on_toggle) {
+  cairo_t* cr = ctx.cr;
+  const int hit = AddHit(ctx, r, std::move(on_toggle));
+  const bool hover = hit == ctx.hover;
+
+  RoundedRectPath(cr, r, 16.0);
+  Color bg = checked ? Color{190, 18, 86, 160} : Color{180, 6, 30, 74};
+  if (hover) bg = Lighter(bg, 0.16);
+  SetSourceColor(cr, bg);
+  cairo_fill(cr);
+
+  RoundedRectPath(cr, r, 16.0);
+  SetSourceColor(cr, hover ? WithAlpha(kWhite, 240)
+                           : (checked ? Color{185, 130, 215, 255} : Color{105, 160, 210, 255}));
+  cairo_set_line_width(cr, hover ? 2.5 : 1.75);
+  cairo_stroke(cr);
+
+  const RectF box{r.x + 18.0, r.y + (r.h - 32.0) * 0.5, 32.0, 32.0};
+  RoundedRectPath(cr, box, 8.0);
+  if (checked) {
+    SetVerticalGradient(cr, box.y, box.y + box.h, kLime, kGreen);
+    cairo_fill(cr);
+    RoundedRectPath(cr, box, 8.0);
+    SetSourceColor(cr, WithAlpha(kWhite, 230));
+    cairo_set_line_width(cr, 2.0);
+    cairo_stroke(cr);
+
+    cairo_save(cr);
+    SetSourceColor(cr, kNavy);
+    cairo_set_line_width(cr, 4.0);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    cairo_move_to(cr, box.x + 7.5, box.y + 16.5);
+    cairo_line_to(cr, box.x + 13.5, box.y + 23.0);
+    cairo_line_to(cr, box.x + 25.0, box.y + 9.5);
+    cairo_stroke(cr);
+    cairo_restore(cr);
+  } else {
+    SetSourceColor(cr, Color{230, 8, 36, 84});
+    cairo_fill(cr);
+    RoundedRectPath(cr, box, 8.0);
+    SetSourceColor(cr, Color{180, 205, 228, 250});
+    cairo_set_line_width(cr, 2.2);
+    cairo_stroke(cr);
+  }
+
+  DrawText(cr, title, RectF{r.x + 66.0, r.y, 200.0, r.h}, 21.0, true, kWhite, HAlign::kNear);
+  DrawText(cr, venue, RectF{r.x + 270.0, r.y, 174.0, r.h}, 16.0, false, kSoftText, HAlign::kFar,
+           VAlign::kCenter, false);
+  DrawText(cr, checked ? "UNLOCKED" : "LOCKED", RectF{r.x + 454.0, r.y, 108.0, r.h}, 16.0, true,
+           checked ? kLime : kSoftText, HAlign::kFar, VAlign::kCenter, false);
+}
+
+void DrawDisabledPill(cairo_t* cr, const RectF& r, const std::string& label, double text_size) {
+  RoundedRectPath(cr, r, r.h * 0.5);
+  SetVerticalGradient(cr, r.y, r.y + r.h, Color{165, 20, 46, 88}, Color{165, 8, 28, 66});
+  cairo_fill(cr);
+
+  RoundedRectPath(cr, r, r.h * 0.5);
+  SetSourceColor(cr, WithAlpha(kWhite, 75));
+  cairo_set_line_width(cr, 2.0);
+  cairo_stroke(cr);
+
+  DrawText(cr, label, RectF{r.x + 16.0, r.y, r.w - 32.0, r.h}, text_size, true,
+           Color{165, 195, 215, 240}, HAlign::kCenter, VAlign::kCenter, false);
+}
+
+void DrawDropdownSelector(DrawContext& ctx, const RectF& r, const std::string& value,
+                          std::function<void(int)> step, std::function<void()> open_menu,
+                          bool menu_open) {
+  cairo_t* cr = ctx.cr;
+  RoundedRectPath(cr, r, r.h * 0.5);
+  SetVerticalGradient(cr, r.y, r.y + r.h, menu_open ? kAqua : kOcean,
+                      menu_open ? kOcean : kDeepBlue);
+  cairo_fill(cr);
+
+  const double arrow = r.h * 1.05;
+  const RectF left{r.x, r.y, arrow, r.h};
+  const RectF right{r.x + r.w - arrow, r.y, arrow, r.h};
+  const RectF middle{r.x + arrow, r.y, r.w - 2.0 * arrow, r.h};
+  const int left_id = AddHit(ctx, left, [step] { step(-1); });
+  const int middle_id = AddHit(ctx, middle, std::move(open_menu));
+  const int right_id = AddHit(ctx, right, [step] { step(+1); });
+
+  RoundedRectPath(cr, r, r.h * 0.5);
+  const bool highlight = menu_open || middle_id == ctx.hover;
+  SetSourceColor(cr, WithAlpha(kWhite, highlight ? 255 : 190));
+  cairo_set_line_width(cr, highlight ? 3.0 : 2.5);
+  cairo_stroke(cr);
+
+  for (const auto& [rect, id] : {std::pair{left, left_id}, std::pair{right, right_id}}) {
+    if (id == ctx.hover) {
+      const double rad = std::min(rect.w, rect.h) * 0.5 - 7.0;
+      if (rad > 1.0) {
+        cairo_arc(cr, rect.x + rect.w * 0.5, rect.y + rect.h * 0.5, rad, 0.0, 2.0 * kPi);
+        SetSourceColor(cr, Color{70, 255, 255, 255});
+        cairo_fill(cr);
+      }
+    }
+  }
+  DrawText(cr, "\xE2\x80\xB9", left, 40.0, true, kWhite);
+  DrawText(cr, "\xE2\x80\xBA", right, 40.0, true, kWhite);
+  const std::string display = value + (menu_open ? "  \xE2\x96\xB4" : "  \xE2\x96\xBE");
+  DrawText(cr, display, middle, 21.0, true, middle_id == ctx.hover ? Lighter(kLime, 0.3) : kWhite);
+}
+
+std::vector<GuideLine> BuildGuideLines() {
+  std::vector<GuideLine> out;
+  bool inserted_tab_bullet = false;
+  bool inserted_vacation_section = false;
+  for (const GuideLine& line : kSaveGuide) {
+    if (!inserted_vacation_section && line.kind == GuideKind::kHeading &&
+        std::string(line.text) == "GENERAL tab") {
+      out.push_back({GuideKind::kHeading, "VACATION tab"});
+      out.push_back(
+          {GuideKind::kBullet,
+           "Minigame Tickets: use the arrows to pick a girl and toggle Butt Battle, Tug-of-War, "
+           "Beach Flags and Water Slide. Only the minigame ticket bits change; swimsuit "
+           "completion flags are preserved."});
+      out.push_back(
+          {GuideKind::kSubBullet,
+           "UNLOCK ALL TICKETS (ALL GIRLS) unlocks all four minigame tickets for all nine girls "
+           "at once."});
+      out.push_back(
+          {GuideKind::kBullet,
+           "Vacation Day & Time of Day: displays the active vacation girl, her current partner "
+           "and her money. When a vacation is active, set Day (1-14) and Time of Day (Morning, "
+           "Noon, Evening, Night)."});
+      out.push_back(
+          {GuideKind::kSubBullet,
+           "Passed Day 1 scripted intro events are automatically marked seen so the game enters "
+           "your chosen slot cleanly. Selecting Night ensures a valid hotel is assigned."});
+      out.push_back(
+          {GuideKind::kSubBullet,
+           "If the save has no active vacation yet, Day/Time and Force Minigame Available stay "
+           "disabled until you start a vacation in-game and save once."});
+      out.push_back(
+          {GuideKind::kBullet,
+           "Force Minigame Available: select any of the eight presets (Tug-of-War, Butt Battle, "
+           "Pool Hopping, Water Slide, Beach Flags, Beach Volleyball, Marine Race / Jet Ski, or "
+           "Casino at the Night Hotel) and press APPLY."});
+      out.push_back(
+          {GuideKind::kSubBullet,
+           "APPLY unlocks all four minigame tickets for the active girl, clamps the day to 2-13, "
+           "sets the matching time of day (Noon for daytime minigames, Night for Casino), "
+           "arranges partner and opponent locations (and ensures at least 10,000 money for "
+           "Casino), and prints where to go after choosing Continue Vacation in-game."});
+      out.push_back(
+          {GuideKind::kSubBullet,
+           "Nothing is written to disk until you press SAVE. Press DISCARD to undo staged "
+           "changes."});
+      inserted_vacation_section = true;
+    }
+    out.push_back(line);
+    if (!inserted_tab_bullet && line.kind == GuideKind::kBullet &&
+        std::string(line.text).rfind("COLLECTIONS:", 0) == 0) {
+      out.push_back(
+          {GuideKind::kBullet,
+           "VACATION: minigame tickets, vacation day and time of day, and Force Minigame "
+           "Available presets."});
+      inserted_tab_bullet = true;
+    }
+  }
+  return out;
+}
+
 }
 
 void SaveEditor::SetNote(std::string text, bool error) {
   note_ = std::move(text);
   note_error_ = error;
+}
+
+void SaveEditor::SetVacationFeedback(std::string text, bool error) {
+  vacation_feedback_ = std::move(text);
+  vacation_feedback_error_ = error;
+  vacation_feedback_saved_ = false;
+}
+
+void SaveEditor::ClearVacationState() {
+  tod_menu_ = false;
+  preset_menu_ = false;
+  vacation_feedback_.clear();
+  vacation_feedback_error_ = false;
+  vacation_feedback_saved_ = false;
 }
 
 void SaveEditor::CommitNumberEdit() {
@@ -122,6 +355,7 @@ void SaveEditor::Open(const std::filesystem::path& root) {
     error_.clear();
     slot_ = -1;
     picker_ = false;
+    ClearVacationState();
     SetNote("");
   }
 }
@@ -138,6 +372,11 @@ bool SaveEditor::WriteSaveFile(GtkWindow* parent, bool game_running) {
   if (!doc_.SaveAtomic(err)) {
     SetNote(err, true);
     return false;
+  }
+  tod_menu_ = false;
+  preset_menu_ = false;
+  if (!vacation_feedback_.empty() && !vacation_feedback_error_) {
+    vacation_feedback_saved_ = true;
   }
   SetNote("Saved.");
   return true;
@@ -178,6 +417,8 @@ bool SaveEditor::RequestClose(GtkWindow* parent, const char* action, bool game_r
   guide_max_scroll_ = 0.0;
   note_.clear();
   note_error_ = false;
+  minigame_preset_ = MinigamePreset::kTugOfWar;
+  ClearVacationState();
   number_ = NumberEdit{};
   number_hit_ = -1;
   return true;
@@ -195,6 +436,7 @@ void SaveEditor::ChooseOtherSave(GtkWindow* parent, bool game_running) {
     error_.clear();
     slot_ = -1;
     picker_ = false;
+    ClearVacationState();
     SetNote("");
   } else {
     SetNote(err, true);
@@ -261,6 +503,9 @@ bool SaveEditor::HandleKey(guint keyval, GtkWindow* parent, bool game_running, b
       guide_ = false;
     } else if (picker_) {
       picker_ = false;
+    } else if (tod_menu_ || preset_menu_) {
+      tod_menu_ = false;
+      preset_menu_ = false;
     } else if (RequestClose(parent, "leaving the editor", game_running)) {
       leave_page = true;
     }
@@ -691,6 +936,392 @@ void SaveEditor::PaintCollections(DrawContext& ctx) {
            VAlign::kCenter, false);
 }
 
+void SaveEditor::PaintVacation(DrawContext& ctx) {
+  cairo_t* cr = ctx.cr;
+  const VacationState state = InspectVacation(doc_);
+  const int girl = girl_;
+
+  DrawPanel(cr, RectF{40.0, 130.0, 640.0, 660.0});
+  DrawText(cr, "MINIGAME TICKETS", RectF{70.0, 148.0, 320.0, 36.0}, 23.0, true, kAccentLabel,
+           HAlign::kNear);
+  if (state.active && state.player_girl == girl) {
+    DrawText(cr, "ACTIVE VACATION GIRL", RectF{396.0, 148.0, 254.0, 36.0}, 16.0, true, kLime,
+             HAlign::kFar);
+  }
+  DrawSelector(
+      ctx, RectF{70.0, 194.0, 580.0, 58.0}, kGirlNames[girl],
+      [this](int d) {
+        girl_ = (girl_ + d + kGirlCount) % kGirlCount;
+        slot_ = -1;
+        tod_menu_ = false;
+        preset_menu_ = false;
+      },
+      false);
+
+  struct TicketRowDef {
+    const char* title;
+    const char* venue;
+    std::uint8_t bit;
+  };
+  static constexpr TicketRowDef kTicketRows[4] = {
+      {"Butt Battle", "Pool", kMinigameTicketButtBattle},
+      {"Tug-of-War", "Pool", kMinigameTicketTugOfWar},
+      {"Beach Flags", "Niki Beach", kMinigameTicketBeachFlags},
+      {"Water Slide", "Brilliant Jungle", kMinigameTicketWaterSlide},
+  };
+
+  int girl_ticket_count = 0;
+  for (const auto& def : kTicketRows) {
+    if (doc_.HasMinigameTicket(girl, def.bit)) ++girl_ticket_count;
+  }
+  DrawText(cr,
+           std::string(kGirlNames[girl]) + ": " + std::to_string(girl_ticket_count) +
+               " of 4 tickets unlocked",
+           RectF{70.0, 258.0, 340.0, 28.0}, 16.5, false, kSoftText, HAlign::kNear, VAlign::kCenter,
+           false);
+  DrawText(cr, "Money: " + FormatMoney(doc_.Money(girl)), RectF{410.0, 258.0, 240.0, 28.0}, 16.5,
+           true, kLightText, HAlign::kFar, VAlign::kCenter, false);
+
+  for (int i = 0; i < 4; ++i) {
+    const auto& def = kTicketRows[i];
+    const bool checked = doc_.HasMinigameTicket(girl, def.bit);
+    const RectF row_rect{70.0, 294.0 + 74.0 * static_cast<double>(i), 580.0, 64.0};
+    DrawTicketCheckboxRow(ctx, row_rect, def.title, def.venue, checked,
+                          [this, girl, def, checked] {
+                            tod_menu_ = false;
+                            preset_menu_ = false;
+                            doc_.SetMinigameTicketBit(girl, def.bit, !checked);
+                            SetVacationFeedback(
+                                std::string(!checked ? "Enabled " : "Disabled ") + def.title +
+                                    " ticket for " + kGirlNames[girl] + ".",
+                                false);
+                          });
+  }
+
+  DrawText(cr,
+           "Toggling tickets updates only minigame bits and preserves swimsuit completion flags.",
+           RectF{70.0, 590.0, 580.0, 48.0}, 16.0, false, kSoftText, HAlign::kNear, VAlign::kCenter,
+           false);
+
+  DrawButton(ctx, RectF{70.0, 648.0, 580.0, 60.0}, "UNLOCK ALL TICKETS (ALL GIRLS)", 21.0, [this] {
+    tod_menu_ = false;
+    preset_menu_ = false;
+    UnlockAllMinigameTickets(doc_);
+    SetVacationFeedback("Unlocked all 4 minigame tickets for all 9 girls.", false);
+  });
+
+  int total_tickets = 0;
+  for (int g = 0; g < kGirlCount; ++g) {
+    for (const auto& def : kTicketRows) {
+      if (doc_.HasMinigameTicket(g, def.bit)) ++total_tickets;
+    }
+  }
+  DrawText(cr,
+           "All girls: " + std::to_string(total_tickets) + " of " + std::to_string(kGirlCount * 4) +
+               " minigame tickets unlocked",
+           RectF{70.0, 720.0, 580.0, 36.0}, 17.0, false, kLightText, HAlign::kCenter,
+           VAlign::kCenter, false);
+
+  DrawPanel(cr, RectF{700.0, 130.0, 860.0, 660.0});
+  DrawText(cr, "VACATION DAY & TIME OF DAY", RectF{730.0, 148.0, 540.0, 36.0}, 23.0, true,
+           kAccentLabel, HAlign::kNear);
+
+  const RectF badge{1290.0, 148.0, 240.0, 36.0};
+  RoundedRectPath(cr, badge, badge.h * 0.5);
+  SetSourceColor(cr, state.active ? kGreen : Color{215, 150, 20, 60});
+  cairo_fill(cr);
+  RoundedRectPath(cr, badge, badge.h * 0.5);
+  SetSourceColor(cr, WithAlpha(kWhite, 200));
+  cairo_set_line_width(cr, 2.0);
+  cairo_stroke(cr);
+  DrawText(cr, state.active ? "ACTIVE VACATION" : "NO ACTIVE VACATION", badge,
+           state.active ? 16.0 : 15.0, true, state.active ? kNavy : kWhite, HAlign::kCenter,
+           VAlign::kCenter, !state.active);
+
+  const RectF status_card{730.0, 196.0, 800.0, 68.0};
+  RoundedRectPath(cr, status_card, 16.0);
+  SetSourceColor(cr, Color{175, 6, 28, 68});
+  cairo_fill(cr);
+  RoundedRectPath(cr, status_card, 16.0);
+  SetSourceColor(cr, Color{110, 160, 210, 255});
+  cairo_set_line_width(cr, 1.5);
+  cairo_stroke(cr);
+
+  if (state.active) {
+    DrawText(cr, "ACTIVE GIRL", RectF{752.0, 202.0, 240.0, 22.0}, 14.0, true, kAccentLabel,
+             HAlign::kNear, VAlign::kCenter, false);
+    DrawText(cr, kGirlNames[state.player_girl], RectF{752.0, 224.0, 240.0, 34.0}, 22.0, true,
+             kWhite, HAlign::kNear);
+
+    DrawText(cr, "PARTNER", RectF{1004.0, 202.0, 240.0, 22.0}, 14.0, true, kAccentLabel,
+             HAlign::kNear, VAlign::kCenter, false);
+    DrawText(cr, state.partner_girl >= 0 ? kGirlNames[state.partner_girl] : "None",
+             RectF{1004.0, 224.0, 240.0, 34.0}, 22.0, true,
+             state.partner_girl >= 0 ? kWhite : kSoftText, HAlign::kNear);
+
+    DrawText(cr, "ACTIVE GIRL MONEY", RectF{1256.0, 202.0, 252.0, 22.0}, 14.0, true, kAccentLabel,
+             HAlign::kNear, VAlign::kCenter, false);
+    DrawText(cr, FormatMoney(doc_.Money(state.player_girl)), RectF{1256.0, 224.0, 252.0, 34.0},
+             22.0, true, kLime, HAlign::kNear);
+  } else {
+    DrawText(cr, "No active vacation in this save. Start a vacation in-game and save once.",
+             RectF{752.0, 196.0, 756.0, 68.0}, 19.0, true, kErrorText, HAlign::kCenter,
+             VAlign::kCenter, false);
+  }
+
+  const Color control_label_color = state.active ? kWhite : Color{160, 205, 228, 250};
+  DrawText(cr, "Day (1-14)", RectF{730.0, 280.0, 118.0, 58.0}, 20.0, true, control_label_color,
+           HAlign::kNear);
+  const RectF day_rect{852.0, 280.0, 238.0, 58.0};
+  if (state.active) {
+    DrawSelector(
+        ctx, day_rect, "Day " + std::to_string(state.day),
+        [this, state](int d) {
+          tod_menu_ = false;
+          preset_menu_ = false;
+          const int span = kVacationDayMax - kVacationDayMin + 1;
+          const int next_day = ((state.day - kVacationDayMin + d + span) % span) + kVacationDayMin;
+          std::string err;
+          if (SetVacationDayTime(doc_, next_day, state.time_of_day, &err)) {
+            SetVacationFeedback("Vacation set to Day " + std::to_string(next_day) + ", " +
+                                    TimeOfDayName(state.time_of_day) + ".",
+                                false);
+          } else {
+            SetVacationFeedback(err, true);
+          }
+        },
+        false);
+  } else {
+    DrawDisabledPill(cr, day_rect, "Day --", 21.0);
+  }
+
+  DrawText(cr, "Time of Day", RectF{1112.0, 280.0, 138.0, 58.0}, 20.0, true, control_label_color,
+           HAlign::kNear);
+  const RectF tod_rect{1254.0, 280.0, 276.0, 58.0};
+  if (state.active) {
+    DrawDropdownSelector(
+        ctx, tod_rect, TimeOfDayName(state.time_of_day),
+        [this, state](int d) {
+          tod_menu_ = false;
+          preset_menu_ = false;
+          const int next_tod = (state.time_of_day + d + kTimeOfDayCount) % kTimeOfDayCount;
+          std::string err;
+          if (SetVacationDayTime(doc_, state.day, next_tod, &err)) {
+            SetVacationFeedback("Vacation set to Day " + std::to_string(state.day) + ", " +
+                                    TimeOfDayName(next_tod) + ".",
+                                false);
+          } else {
+            SetVacationFeedback(err, true);
+          }
+        },
+        [this] {
+          preset_menu_ = false;
+          tod_menu_ = !tod_menu_;
+        },
+        tod_menu_);
+  } else {
+    DrawDisabledPill(cr, tod_rect, "Unavailable", 20.0);
+  }
+
+  DrawText(cr,
+           "Syncs the vacation clock and clears passed Day 1 intro events. Selecting Night "
+           "ensures a hotel is assigned.",
+           RectF{730.0, 348.0, 800.0, 44.0}, 16.0, false, kSoftText, HAlign::kNear, VAlign::kCenter,
+           false);
+
+  SetSourceColor(cr, Color{90, 160, 210, 255});
+  cairo_set_line_width(cr, 1.5);
+  cairo_move_to(cr, 730.0, 406.0);
+  cairo_line_to(cr, 1530.0, 406.0);
+  cairo_stroke(cr);
+
+  DrawText(cr, "FORCE MINIGAME AVAILABLE", RectF{730.0, 422.0, 800.0, 36.0}, 23.0, true,
+           kAccentLabel, HAlign::kNear);
+  DrawText(cr,
+           "Sets Day (2-13), Time, Tickets, Partners and Locations so the chosen minigame is "
+           "offered immediately.",
+           RectF{730.0, 460.0, 800.0, 44.0}, 16.5, false, kSoftText, HAlign::kNear, VAlign::kCenter,
+           false);
+
+  const RectF preset_rect{730.0, 514.0, 584.0, 60.0};
+  const RectF apply_rect{1332.0, 514.0, 198.0, 60.0};
+  if (state.active) {
+    DrawDropdownSelector(
+        ctx, preset_rect, PresetOptionLabel(minigame_preset_),
+        [this](int d) {
+          tod_menu_ = false;
+          preset_menu_ = false;
+          const int cur = static_cast<int>(minigame_preset_);
+          const int next = (cur + d + kMinigamePresetCount) % kMinigamePresetCount;
+          minigame_preset_ = static_cast<MinigamePreset>(next);
+        },
+        [this] {
+          tod_menu_ = false;
+          preset_menu_ = !preset_menu_;
+        },
+        preset_menu_);
+    DrawButton(
+        ctx, apply_rect, "APPLY", 24.0,
+        [this] {
+          tod_menu_ = false;
+          preset_menu_ = false;
+          std::string summary;
+          std::string err;
+          if (PrepareMinigame(doc_, minigame_preset_, &summary, &err)) {
+            const VacationState updated = InspectVacation(doc_);
+            if (updated.active && updated.player_girl >= 0 && updated.player_girl < kGirlCount) {
+              girl_ = updated.player_girl;
+              slot_ = -1;
+            }
+            SetVacationFeedback(summary, false);
+          } else {
+            SetVacationFeedback(err, true);
+          }
+        },
+        ButtonStyle::kAccent);
+  } else {
+    DrawDisabledPill(cr, preset_rect, PresetOptionLabel(minigame_preset_), 21.0);
+    DrawDisabledPill(cr, apply_rect, "APPLY", 24.0);
+  }
+
+  DrawText(cr,
+           "After Continue Vacation: " + std::string(MinigamePresetLocationHint(minigame_preset_)),
+           RectF{730.0, 584.0, 800.0, 34.0}, 18.0, true,
+           state.active ? kLightText : Color{150, 205, 228, 250}, HAlign::kNear, VAlign::kCenter,
+           false);
+
+  const RectF feedback_card{730.0, 628.0, 800.0, 134.0};
+  RoundedRectPath(cr, feedback_card, 16.0);
+  if (!vacation_feedback_.empty()) {
+    SetSourceColor(cr, vacation_feedback_error_ ? Color{195, 115, 22, 52}
+                                                : Color{185, 16, 74, 126});
+    cairo_fill(cr);
+    RoundedRectPath(cr, feedback_card, 16.0);
+    SetSourceColor(cr, vacation_feedback_error_ ? kErrorText : kLime);
+    cairo_set_line_width(cr, 2.0);
+    cairo_stroke(cr);
+
+    const char* header = vacation_feedback_error_
+                             ? "ACTION BLOCKED"
+                             : (doc_.IsDirty() ? "UNSAVED CHANGES (PRESS SAVE TO WRITE TO DISK)"
+                                               : (vacation_feedback_saved_
+                                                      ? "SAVED TO DISK"
+                                                      : "NO UNSAVED DIFFERENCES"));
+    DrawText(cr, header, RectF{752.0, 640.0, 756.0, 26.0}, 15.0, true,
+             vacation_feedback_error_ ? kErrorText : kLime, HAlign::kNear, VAlign::kCenter, false);
+    DrawText(cr, vacation_feedback_, RectF{752.0, 670.0, 756.0, 82.0}, 18.5, true,
+             vacation_feedback_error_ ? kErrorText : kWhite, HAlign::kNear, VAlign::kCenter, false);
+  } else {
+    SetSourceColor(cr, Color{155, 6, 28, 68});
+    cairo_fill(cr);
+    RoundedRectPath(cr, feedback_card, 16.0);
+    SetSourceColor(cr, Color{90, 160, 210, 255});
+    cairo_set_line_width(cr, 1.5);
+    cairo_stroke(cr);
+
+    const std::string idle =
+        state.active
+            ? "Choose a minigame above and press APPLY, then press SAVE. Nothing is written to "
+              "ups.dat until you press SAVE."
+            : "No active vacation found in this ups.dat. Vacation Day/Time and Force Minigame "
+              "Available unlock after starting a vacation in-game and saving once. Minigame "
+              "Tickets on the left can still be edited now.";
+    DrawText(cr, idle, RectF{752.0, 642.0, 756.0, 106.0}, 18.0, false, kSoftText, HAlign::kNear,
+             VAlign::kCenter, false);
+  }
+}
+
+void SaveEditor::DrawVacationDropdownOverlay(DrawContext& ctx) {
+  if (!doc_.IsOpen() || tab_ != Tab::kVacation || (!tod_menu_ && !preset_menu_)) return;
+  const VacationState state = InspectVacation(doc_);
+  if (!state.active) {
+    tod_menu_ = false;
+    preset_menu_ = false;
+    return;
+  }
+
+  cairo_t* cr = ctx.cr;
+  ctx.hits->clear();
+  const RectF everywhere{-4000.0, -4000.0, 9600.0, 8900.0};
+  AddHit(ctx, everywhere, [this] {
+    tod_menu_ = false;
+    preset_menu_ = false;
+  });
+  SetSourceColor(cr, Color{45, 4, 18, 44});
+  cairo_rectangle(cr, everywhere.x, everywhere.y, everywhere.w, everywhere.h);
+  cairo_fill(cr);
+
+  if (tod_menu_) {
+    const RectF card{1254.0, 344.0, 276.0, 192.0};
+    AddHit(ctx, card, [] {});
+    RoundedRectPath(cr, card, 18.0);
+    SetSourceColor(cr, Color{248, 8, 36, 84});
+    cairo_fill(cr);
+    RoundedRectPath(cr, card, 18.0);
+    SetSourceColor(cr, Color{220, 140, 210, 255});
+    cairo_set_line_width(cr, 2.5);
+    cairo_stroke(cr);
+
+    for (int i = 0; i < kTimeOfDayCount; ++i) {
+      const RectF row{card.x + 10.0, card.y + 8.0 + 44.0 * static_cast<double>(i), card.w - 20.0,
+                      40.0};
+      const bool selected = i == state.time_of_day;
+      const int hit = AddHit(ctx, row, [this, state, i] {
+        tod_menu_ = false;
+        if (i == state.time_of_day) return;
+        std::string err;
+        if (SetVacationDayTime(doc_, state.day, i, &err)) {
+          SetVacationFeedback("Vacation set to Day " + std::to_string(state.day) + ", " +
+                                  TimeOfDayName(i) + ".",
+                              false);
+        } else {
+          SetVacationFeedback(err, true);
+        }
+      });
+      if (selected || hit == ctx.hover) {
+        RoundedRectPath(cr, row, 10.0);
+        SetSourceColor(cr, selected ? Color{200, 40, 140, 210} : Color{90, 255, 255, 255});
+        cairo_fill(cr);
+      }
+      DrawText(cr, TimeOfDayName(i), RectF{row.x + 14.0, row.y, row.w - 28.0, row.h}, 20.0, true,
+               kWhite, HAlign::kNear);
+    }
+    return;
+  }
+
+  if (preset_menu_) {
+    const RectF card{730.0, 140.0, 584.0, 368.0};
+    AddHit(ctx, card, [] {});
+    RoundedRectPath(cr, card, 18.0);
+    SetSourceColor(cr, Color{248, 8, 36, 84});
+    cairo_fill(cr);
+    RoundedRectPath(cr, card, 18.0);
+    SetSourceColor(cr, Color{220, 140, 210, 255});
+    cairo_set_line_width(cr, 2.5);
+    cairo_stroke(cr);
+
+    for (int i = 0; i < kMinigamePresetCount; ++i) {
+      const auto preset = static_cast<MinigamePreset>(i);
+      const RectF row{card.x + 10.0, card.y + 8.0 + 44.0 * static_cast<double>(i), card.w - 20.0,
+                      40.0};
+      const bool selected = preset == minigame_preset_;
+      const int hit = AddHit(ctx, row, [this, preset] {
+        minigame_preset_ = preset;
+        preset_menu_ = false;
+      });
+      if (selected || hit == ctx.hover) {
+        RoundedRectPath(cr, row, 10.0);
+        SetSourceColor(cr, selected ? Color{200, 40, 140, 210} : Color{90, 255, 255, 255});
+        cairo_fill(cr);
+      }
+      DrawText(cr, PresetOptionLabel(preset), RectF{row.x + 14.0, row.y, 286.0, row.h}, 19.0, true,
+               kWhite, HAlign::kNear);
+      DrawText(cr, PresetVenueTag(preset), RectF{row.x + 304.0, row.y, row.w - 318.0, row.h}, 15.5,
+               false, kSoftText, HAlign::kFar, VAlign::kCenter, false);
+    }
+  }
+}
+
 void SaveEditor::PaintGeneral(DrawContext& ctx) {
   cairo_t* cr = ctx.cr;
   DrawPanel(cr, RectF{140.0, 130.0, 1320.0, 660.0});
@@ -739,13 +1370,14 @@ void SaveEditor::DrawGuideOverlay(DrawContext& ctx) {
   DrawButton(ctx, RectF{1230.0, 64.0, 240.0, 58.0}, "CLOSE", 26.0, [this] { guide_ = false; });
 
   const RectF view{130.0, 140.0, 1290.0, 690.0};
+  const std::vector<GuideLine> lines = BuildGuideLines();
   struct Placed {
-    const GuideLine* line;
+    GuideLine line;
     RectF rect;
   };
   std::vector<Placed> placed;
   double y = 0.0;
-  for (const GuideLine& line : kSaveGuide) {
+  for (const GuideLine& line : lines) {
     const bool heading = line.kind == GuideKind::kHeading;
     if (heading && y > 0.0) y += 22.0;
     const double indent = line.kind == GuideKind::kBullet ? 34.0
@@ -753,7 +1385,7 @@ void SaveEditor::DrawGuideOverlay(DrawContext& ctx) {
                                                                : 0.0;
     const double width = view.w - 40.0 - indent;
     const double h = MeasureWrappedHeight(cr, line.text, heading ? 27.0 : 21.0, heading, width);
-    placed.push_back({&line, RectF{indent, y, width, h + 4.0}});
+    placed.push_back({line, RectF{indent, y, width, h + 4.0}});
     y += h + (heading ? 12.0 : 10.0);
   }
   guide_max_scroll_ = std::max(0.0, y - view.h);
@@ -766,21 +1398,21 @@ void SaveEditor::DrawGuideOverlay(DrawContext& ctx) {
   for (const Placed& p : placed) {
     const RectF r{view.x + p.rect.x, top + p.rect.y, p.rect.w, p.rect.h};
     if (r.y + r.h < view.y || r.y > view.y + view.h) continue;
-    switch (p.line->kind) {
+    switch (p.line.kind) {
       case GuideKind::kHeading:
-        DrawText(cr, p.line->text, r, 27.0, true, kAccentLabel, HAlign::kNear, VAlign::kNear);
+        DrawText(cr, p.line.text, r, 27.0, true, kAccentLabel, HAlign::kNear, VAlign::kNear);
         break;
       case GuideKind::kBullet:
       case GuideKind::kSubBullet: {
-        const bool sub = p.line->kind == GuideKind::kSubBullet;
+        const bool sub = p.line.kind == GuideKind::kSubBullet;
         DrawText(cr, sub ? "-" : "\xE2\x80\xA2", RectF{r.x - 26.0, r.y, 24.0, 30.0}, 21.0, true,
                  sub ? kSoftText : kLime, HAlign::kNear, VAlign::kNear, false);
-        DrawText(cr, p.line->text, RectF{r.x, r.y, r.w, r.h + 4.0}, 21.0, false,
+        DrawText(cr, p.line.text, RectF{r.x, r.y, r.w, r.h + 4.0}, 21.0, false,
                  sub ? kLightText : kWhite, HAlign::kNear, VAlign::kNear, false);
         break;
       }
       case GuideKind::kText:
-        DrawText(cr, p.line->text, r, 21.0, false, kWhite, HAlign::kNear, VAlign::kNear, false);
+        DrawText(cr, p.line.text, r, 21.0, false, kWhite, HAlign::kNear, VAlign::kNear, false);
         break;
     }
   }
@@ -817,23 +1449,48 @@ void SaveEditor::Paint(DrawContext& ctx, const LoadedImage& logo, GtkWindow* par
   cairo_t* cr = ctx.cr;
   number_hit_ = -1;
   DrawLogo(cr, logo, 250.0);
-  DrawText(cr, "SAVE EDITOR", RectF{300.0, 46.0, 520.0, 56.0}, 42.0, true, kWhite, HAlign::kNear);
+  DrawText(cr, "SAVE EDITOR", RectF{292.0, 46.0, 260.0, 56.0}, 38.0, true, kWhite, HAlign::kNear);
   if (doc_.IsOpen()) {
     const auto tab = [](bool selected) {
       return selected ? ButtonStyle::kSelected : ButtonStyle::kUnselected;
     };
-    DrawButton(ctx, RectF{880.0, 44.0, 220.0, 62.0}, "GIRLS", 24.0,
-               [this] { tab_ = Tab::kGirls; }, tab(tab_ == Tab::kGirls));
-    DrawButton(ctx, RectF{1110.0, 44.0, 220.0, 62.0}, "COLLECTIONS", 22.0,
-               [this] { tab_ = Tab::kCollections; }, tab(tab_ == Tab::kCollections));
-    DrawButton(ctx, RectF{1340.0, 44.0, 220.0, 62.0}, "GENERAL", 24.0,
-               [this] { tab_ = Tab::kGeneral; }, tab(tab_ == Tab::kGeneral));
+    DrawButton(ctx, RectF{812.0, 44.0, 150.0, 62.0}, "GIRLS", 21.0,
+               [this] {
+                 tab_ = Tab::kGirls;
+                 tod_menu_ = false;
+                 preset_menu_ = false;
+               },
+               tab(tab_ == Tab::kGirls));
+    DrawButton(ctx, RectF{972.0, 44.0, 212.0, 62.0}, "COLLECTIONS", 20.0,
+               [this] {
+                 tab_ = Tab::kCollections;
+                 tod_menu_ = false;
+                 preset_menu_ = false;
+               },
+               tab(tab_ == Tab::kCollections));
+    DrawButton(ctx, RectF{1194.0, 44.0, 186.0, 62.0}, "VACATION", 21.0,
+               [this] {
+                 tab_ = Tab::kVacation;
+                 tod_menu_ = false;
+                 preset_menu_ = false;
+               },
+               tab(tab_ == Tab::kVacation));
+    DrawButton(ctx, RectF{1390.0, 44.0, 170.0, 62.0}, "GENERAL", 21.0,
+               [this] {
+                 tab_ = Tab::kGeneral;
+                 tod_menu_ = false;
+                 preset_menu_ = false;
+               },
+               tab(tab_ == Tab::kGeneral));
     switch (tab_) {
       case Tab::kGirls:
         PaintGirls(ctx);
         break;
       case Tab::kCollections:
         PaintCollections(ctx);
+        break;
+      case Tab::kVacation:
+        PaintVacation(ctx);
         break;
       case Tab::kGeneral:
         PaintGeneral(ctx);
@@ -859,6 +1516,7 @@ void SaveEditor::Paint(DrawContext& ctx, const LoadedImage& logo, GtkWindow* par
     DrawButton(ctx, RectF{828.0, 812.0, 200.0, 76.0}, "DISCARD", 22.0, [this] {
       doc_.Discard();
       number_ = NumberEdit{};
+      ClearVacationState();
       SetNote("Changes discarded.");
     });
     info_x = 1044.0;
@@ -866,6 +1524,8 @@ void SaveEditor::Paint(DrawContext& ctx, const LoadedImage& logo, GtkWindow* par
   DrawButton(ctx, RectF{info_x, 812.0, 1294.0 - info_x, 76.0}, "INFORMATION", 22.0, [this] {
     guide_ = true;
     picker_ = false;
+    tod_menu_ = false;
+    preset_menu_ = false;
     number_ = NumberEdit{};
   });
 
@@ -876,13 +1536,14 @@ void SaveEditor::Paint(DrawContext& ctx, const LoadedImage& logo, GtkWindow* par
     note = "The game is running: close it to save.";
     note_error = true;
   }
-  DrawText(cr, note, RectF{592.0, 38.0, 276.0, 76.0}, 18.0, true, note_error ? kErrorText : kWhite,
+  DrawText(cr, note, RectF{558.0, 34.0, 246.0, 82.0}, 17.0, true, note_error ? kErrorText : kWhite,
            HAlign::kNear, VAlign::kCenter);
   if (doc_.IsOpen()) {
     DrawButton(ctx, RectF{1310.0, 812.0, 250.0, 76.0}, "SAVE", 32.0,
                [this, parent, game_running] { WriteSaveFile(parent, game_running); },
                dirty ? ButtonStyle::kAccent : ButtonStyle::kUnselected);
   }
+  DrawVacationDropdownOverlay(ctx);
   DrawItemPickerOverlay(ctx);
   DrawGuideOverlay(ctx);
 }

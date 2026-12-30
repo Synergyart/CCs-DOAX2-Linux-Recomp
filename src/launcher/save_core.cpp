@@ -90,6 +90,84 @@ std::size_t CollectionByte(std::uint16_t id, int girl) {
          static_cast<std::size_t>(girl < 4 ? 3 : girl < 8 ? 2 : 1);
 }
 
+std::size_t GirlLocationOffset(int girl) {
+  return kGirlLocationOffset + static_cast<std::size_t>(girl) * kGirlStateStride;
+}
+
+std::size_t GirlPartnerOffset(int girl) {
+  return kGirlPartnerOffset + static_cast<std::size_t>(girl) * kGirlStateStride;
+}
+
+std::size_t GirlHotelOffset(int girl) {
+  return kGirlHotelOffset + static_cast<std::size_t>(girl) * kGirlStateStride;
+}
+
+std::size_t GirlTicketsOffset(int girl) {
+  return kGirlTicketsOffset + static_cast<std::size_t>(girl) * kGirlStateStride;
+}
+
+int ActiveCharIdToGirl(std::uint8_t char_id) {
+  if (char_id >= kActiveCharToGirlTableSize) return -1;
+  const int girl = static_cast<int>(kActiveCharToGirlTable[char_id]);
+  if (girl < 0 || girl >= kGirlCount) return -1;
+  if (kGirlToActiveCharId[girl] != char_id) return -1;
+  return girl;
+}
+
+std::uint8_t GirlToActiveCharId(int girl) {
+  if (girl < 0 || girl >= kGirlCount) return kPartnerNone;
+  return kGirlToActiveCharId[girl];
+}
+
+const char* TimeOfDayName(int time_of_day) {
+  if (time_of_day < 0 || time_of_day >= kTimeOfDayCount) return "Unknown";
+  return kTimeOfDayNames[time_of_day];
+}
+
+const char* MinigamePresetName(MinigamePreset preset) {
+  switch (preset) {
+    case MinigamePreset::kTugOfWar:
+      return "Tug-of-War";
+    case MinigamePreset::kButtBattle:
+      return "Butt Battle";
+    case MinigamePreset::kPoolHopping:
+      return "Pool Hopping";
+    case MinigamePreset::kWaterSlide:
+      return "Water Slide";
+    case MinigamePreset::kBeachFlags:
+      return "Beach Flags";
+    case MinigamePreset::kBeachVolleyball:
+      return "Beach Volleyball";
+    case MinigamePreset::kMarineRace:
+      return "Marine Race";
+    case MinigamePreset::kCasino:
+      return "Casino";
+  }
+  return "Unknown";
+}
+
+const char* MinigamePresetLocationHint(MinigamePreset preset) {
+  switch (preset) {
+    case MinigamePreset::kTugOfWar:
+      return "Tug-of-War -> Go to Pool";
+    case MinigamePreset::kButtBattle:
+      return "Butt Battle -> Go to Pool";
+    case MinigamePreset::kPoolHopping:
+      return "Pool Hopping -> Go to Pool";
+    case MinigamePreset::kWaterSlide:
+      return "Water Slide -> Go to Brilliant Jungle";
+    case MinigamePreset::kBeachFlags:
+      return "Beach Flags -> Go to Niki Beach";
+    case MinigamePreset::kBeachVolleyball:
+      return "Beach Volleyball -> Go to Niki Beach";
+    case MinigamePreset::kMarineRace:
+      return "Marine Race -> Go to Niki Marina";
+    case MinigamePreset::kCasino:
+      return "Casino -> Night Hotel -> Go to Casino";
+  }
+  return "";
+}
+
 std::filesystem::path FindRecompSaveFile(const std::filesystem::path& root) {
   namespace fs = std::filesystem;
   using doax2_launcher::FindChildCaseInsensitive;
@@ -291,6 +369,255 @@ void SaveDocument::SetMoney(int girl, std::uint32_t value) {
   SetU32(kMoneyOffset + static_cast<std::size_t>(girl) * 4, value);
 }
 
+std::uint8_t SaveDocument::MinigameTickets(int girl) const {
+  if (!IsOpen() || girl < 0 || girl >= kGirlCount) return 0;
+  return static_cast<std::uint8_t>(U8(GirlTicketsOffset(girl)) & kMinigameTicketAllMask);
+}
+
+bool SaveDocument::HasMinigameTicket(int girl, std::uint8_t mask) const {
+  const std::uint8_t clean = static_cast<std::uint8_t>(mask & kMinigameTicketAllMask);
+  if (clean == 0) return false;
+  return (MinigameTickets(girl) & clean) == clean;
+}
+
+void SaveDocument::SetMinigameTickets(int girl, std::uint8_t bits) {
+  if (!IsOpen() || girl < 0 || girl >= kGirlCount) return;
+  const std::size_t at = GirlTicketsOffset(girl);
+  const std::uint8_t old_val = U8(at);
+  const std::uint8_t next_val = static_cast<std::uint8_t>((old_val & ~kMinigameTicketAllMask) |
+                                                          (bits & kMinigameTicketAllMask));
+  SetU8(at, next_val);
+}
+
+void SaveDocument::SetMinigameTicketBit(int girl, std::uint8_t bit, bool enabled) {
+  if (!IsOpen() || girl < 0 || girl >= kGirlCount) return;
+  const std::uint8_t clean = static_cast<std::uint8_t>(bit & kMinigameTicketAllMask);
+  const std::uint8_t current = MinigameTickets(girl);
+  const std::uint8_t next = enabled ? static_cast<std::uint8_t>(current | clean)
+                                    : static_cast<std::uint8_t>(current & ~clean);
+  SetMinigameTickets(girl, next);
+}
+
+void SaveDocument::UnlockAllMinigameTickets() {
+  if (!IsOpen()) return;
+  for (int g = 0; g < kGirlCount; ++g) {
+    SetMinigameTickets(g, kMinigameTicketAllMask);
+  }
+}
+
+std::uint8_t SaveDocument::GirlLocation(int girl) const {
+  if (!IsOpen() || girl < 0 || girl >= kGirlCount) return kLocationNone;
+  return U8(GirlLocationOffset(girl));
+}
+
+void SaveDocument::SetGirlLocation(int girl, std::uint8_t location) {
+  if (!IsOpen() || girl < 0 || girl >= kGirlCount) return;
+  SetU8(GirlLocationOffset(girl), location);
+}
+
+int SaveDocument::GirlPartner(int girl) const {
+  if (!IsOpen() || girl < 0 || girl >= kGirlCount) return -1;
+  const std::uint8_t p = U8(GirlPartnerOffset(girl));
+  if (p >= static_cast<std::uint8_t>(kGirlCount) || static_cast<int>(p) == girl) return -1;
+  return static_cast<int>(p);
+}
+
+void SaveDocument::SetSymmetricPartner(int girl_a, int girl_b) {
+  if (!IsOpen() || girl_a < 0 || girl_a >= kGirlCount) return;
+  if (girl_b >= 0 && (girl_b >= kGirlCount || girl_b == girl_a)) return;
+  for (int g = 0; g < kGirlCount; ++g) {
+    const std::uint8_t p = U8(GirlPartnerOffset(g));
+    if (p == static_cast<std::uint8_t>(girl_a) ||
+        (girl_b >= 0 && p == static_cast<std::uint8_t>(girl_b))) {
+      SetU8(GirlPartnerOffset(g), kPartnerNone);
+    }
+  }
+  SetU8(GirlPartnerOffset(girl_a), kPartnerNone);
+  if (girl_b >= 0) {
+    SetU8(GirlPartnerOffset(girl_a), static_cast<std::uint8_t>(girl_b));
+    SetU8(GirlPartnerOffset(girl_b), static_cast<std::uint8_t>(girl_a));
+  }
+}
+
+std::uint8_t SaveDocument::GirlHotel(int girl) const {
+  if (!IsOpen() || girl < 0 || girl >= kGirlCount) return kHotelUnset;
+  return U8(GirlHotelOffset(girl));
+}
+
+void SaveDocument::SetGirlHotel(int girl, std::uint8_t hotel_id) {
+  if (!IsOpen() || girl < 0 || girl >= kGirlCount) return;
+  SetU8(GirlHotelOffset(girl), hotel_id);
+}
+
+VacationState SaveDocument::InspectVacation() const {
+  VacationState state;
+  if (!IsOpen()) return state;
+  for (int g = 0; g < kGirlCount; ++g) {
+    state.minigame_tickets[g] = MinigameTickets(g);
+  }
+  const int raw_slot = static_cast<int>(static_cast<std::int8_t>(U8(kVacationTimeSlotOffset)));
+  const int player = ActiveCharIdToGirl(U8(kVacationActiveCharOffset));
+  state.time_slot = raw_slot;
+  state.player_girl = player;
+  if (raw_slot >= 0 && raw_slot <= kVacationTimeSlotMax) {
+    state.day = raw_slot / kTimeOfDayCount + 1;
+    state.time_of_day = raw_slot % kTimeOfDayCount;
+    if (player >= 0 && player < kGirlCount) {
+      state.active = true;
+      state.partner_girl = GirlPartner(player);
+      state.hotel_id = static_cast<int>(GirlHotel(player));
+    }
+  }
+  return state;
+}
+
+bool SaveDocument::SetVacationDayTime(int day, int time_of_day, std::string& error) {
+  if (!IsOpen()) {
+    error = "No save file is open.";
+    return false;
+  }
+  const VacationState state = InspectVacation();
+  if (!state.active) {
+    error =
+        "No active vacation found in ups.dat. Start a vacation in-game and save once before "
+        "changing the day or time.";
+    return false;
+  }
+  if (day < kVacationDayMin || day > kVacationDayMax) {
+    error = "Vacation day must be between 1 and 14.";
+    return false;
+  }
+  if (time_of_day < 0 || time_of_day >= kTimeOfDayCount) {
+    error = "Time of day must be Morning (0), Noon (1), Evening (2), or Night (3).";
+    return false;
+  }
+  const int target_slot = (day - 1) * kTimeOfDayCount + time_of_day;
+  const auto slot_byte = static_cast<std::uint8_t>(target_slot);
+  SetU8(kVacationTimeSlotOffset, slot_byte);
+  SetU8(kVacationShadowTimeSlotOffset, slot_byte);
+  for (int i = 0; i < kScriptedEventCount; ++i) {
+    if (static_cast<int>(kScriptedEventSlots[i]) <= target_slot) {
+      SetU8(kScriptedEventFlagsOffset + static_cast<std::size_t>(i), 1);
+    }
+  }
+  if (time_of_day == 3) {
+    const std::uint8_t hotel = GirlHotel(state.player_girl);
+    if (hotel < kHotelMin || hotel > kHotelMax) {
+      SetGirlHotel(state.player_girl, kHotelMin);
+    }
+  }
+  error.clear();
+  return true;
+}
+
+bool SaveDocument::PrepareMinigame(MinigamePreset preset, std::string& summary,
+                                   std::string& error) {
+  summary.clear();
+  if (!IsOpen()) {
+    error = "No save file is open.";
+    return false;
+  }
+  const VacationState state = InspectVacation();
+  if (!state.active) {
+    error =
+        "No active vacation found in ups.dat. Start a vacation in-game and save once before "
+        "preparing a minigame.";
+    return false;
+  }
+  const int preset_idx = static_cast<int>(preset);
+  if (preset_idx < 0 || preset_idx >= kMinigamePresetCount) {
+    error = "Unknown minigame preset.";
+    return false;
+  }
+
+  const int player = state.player_girl;
+  const int safe_day = std::clamp(state.day, 2, 13);
+  const int target_tod = preset == MinigamePreset::kCasino ? 3 : 1;
+  if (!SetVacationDayTime(safe_day, target_tod, error)) return false;
+
+  SetMinigameTickets(player, kMinigameTicketAllMask);
+
+  int partner = state.partner_girl;
+  if (preset == MinigamePreset::kBeachVolleyball) {
+    if (partner < 0) {
+      for (int g = 0; g < kGirlCount; ++g) {
+        if (g != player && GirlLocation(g) != kLocationNikiBeach) {
+          partner = g;
+          break;
+        }
+      }
+      if (partner < 0) {
+        for (int g = 0; g < kGirlCount; ++g) {
+          if (g != player) {
+            partner = g;
+            break;
+          }
+        }
+      }
+    }
+    SetSymmetricPartner(player, partner);
+
+    std::vector<int> at_beach;
+    for (int g = 0; g < kGirlCount; ++g) {
+      if (g != player && g != partner && GirlLocation(g) == kLocationNikiBeach) {
+        at_beach.push_back(g);
+      }
+    }
+    for (int g = 0; g < kGirlCount && at_beach.size() < 2; ++g) {
+      if (g != player && g != partner && GirlLocation(g) != kLocationNikiBeach) {
+        SetGirlLocation(g, kLocationNikiBeach);
+        at_beach.push_back(g);
+      }
+    }
+    for (std::size_t i = 2; i < at_beach.size(); ++i) {
+      SetGirlLocation(at_beach[i], kLocationTranquilBeach);
+    }
+  } else {
+    SetSymmetricPartner(player, partner);
+    auto ensure_at_least_one_other = [&](std::uint8_t target_loc) {
+      for (int g = 0; g < kGirlCount; ++g) {
+        if (g != player && g != partner && GirlLocation(g) == target_loc) return;
+      }
+      for (int g = 0; g < kGirlCount; ++g) {
+        if (g != player && g != partner) {
+          SetGirlLocation(g, target_loc);
+          return;
+        }
+      }
+    };
+    switch (preset) {
+      case MinigamePreset::kTugOfWar:
+      case MinigamePreset::kButtBattle:
+      case MinigamePreset::kPoolHopping:
+        ensure_at_least_one_other(kLocationPool);
+        break;
+      case MinigamePreset::kBeachFlags:
+        ensure_at_least_one_other(kLocationNikiBeach);
+        break;
+      case MinigamePreset::kMarineRace:
+        ensure_at_least_one_other(kLocationNikiMarina);
+        break;
+      case MinigamePreset::kCasino:
+        if (Money(player) < kCasinoMinMoney) {
+          SetMoney(player, kCasinoMinMoney);
+        }
+        break;
+      case MinigamePreset::kWaterSlide:
+      case MinigamePreset::kBeachVolleyball:
+        break;
+    }
+  }
+
+  summary = std::string("Prepared ") + MinigamePresetName(preset) + " for " + kGirlNames[player];
+  if (preset == MinigamePreset::kBeachVolleyball && partner >= 0 && partner < kGirlCount) {
+    summary += std::string(" with ") + kGirlNames[partner];
+  }
+  summary += " (Day " + std::to_string(safe_day) + ", " + TimeOfDayName(target_tod) + "). " +
+             MinigamePresetLocationHint(preset);
+  error.clear();
+  return true;
+}
+
 void SaveDocument::ClearSlot(int girl, int slot) {
   const std::size_t at = SlotOffset(girl, slot);
   const std::uint8_t empty[8] = {0xFF, 0xFF, 0, 0, 0, 0xFF, 0, 0};
@@ -418,6 +745,27 @@ void SaveDocument::SetCollectionStatus(std::uint16_t id, int girl, int status) {
   const std::size_t at = CollectionByte(id, girl);
   const int shift = (girl % 4) * 2;
   SetU8(at, static_cast<std::uint8_t>((U8(at) & ~(3 << shift)) | (status << shift)));
+}
+
+void UnlockAllMinigameTickets(SaveDocument& save) { save.UnlockAllMinigameTickets(); }
+
+VacationState InspectVacation(const SaveDocument& save) { return save.InspectVacation(); }
+
+bool SetVacationDayTime(SaveDocument& save, int day, int time_of_day, std::string* error_out) {
+  std::string local_err;
+  const bool ok = save.SetVacationDayTime(day, time_of_day, local_err);
+  if (error_out) *error_out = local_err;
+  return ok;
+}
+
+bool PrepareMinigame(SaveDocument& save, MinigamePreset preset, std::string* summary_out,
+                     std::string* error_out) {
+  std::string local_summary;
+  std::string local_err;
+  const bool ok = save.PrepareMinigame(preset, local_summary, local_err);
+  if (summary_out) *summary_out = local_summary;
+  if (error_out) *error_out = local_err;
+  return ok;
 }
 
 }
