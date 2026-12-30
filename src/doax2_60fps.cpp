@@ -17,6 +17,7 @@
 #include "doax2_native60_jetski.h"
 #include "doax2_native60_volleyball_gameplay.h"
 #include "doax2_native60_volleyball_fx.h"
+#include "doax2_native60_tugofwar.h"
 #include "doax2_d3d_trace.h"
 #include "doax2_census.h"
 #include "doax2_fmv_skip.h"
@@ -196,6 +197,15 @@ inline bool Native60VolleyballActive(uint8_t* base) {
   if (last != ~0ull && Doax2EngineFrameCount() - last <= 2) return true;
   return int8_t(REX_LOAD_U8(0x834BCFE0)) == 11;
 }
+inline std::atomic<uint64_t> native60_tug_frame{~0ull};
+inline void Native60MarkTugOfWarFrame() {
+  native60_tug_frame.store(Doax2EngineFrameCount(), std::memory_order_relaxed);
+}
+inline bool Native60TugOfWarActive(uint8_t* base) {
+  if (REX_LOAD_U32(0x834204BC) == 0u || REX_LOAD_U32(0x833B7454) != 3u) return false;
+  const uint64_t last = native60_tug_frame.load(std::memory_order_relaxed);
+  return last != ~0ull && Doax2EngineFrameCount() - last <= 2u;
+}
 inline bool Native60IntroBisectSkip(uint8_t* base, int group);
 inline bool Native60ScriptFibersThrottled() {
   if (!REXCVAR_GET(doax2_native60_script_fibers_30hz) ||
@@ -216,7 +226,11 @@ inline bool Native60VolleyScaled(uint8_t* base) {
          !Native60InScriptFiber(base);
 }
 inline bool Native60VolleyCameraScaled(uint8_t* base) {
-  return Native60VolleyScaled(base) && Native60VolleyballActive(base);
+  return Native60VolleyScaled(base) &&
+         (Native60VolleyballActive(base) || Native60TugOfWarActive(base));
+}
+inline bool Native60TugScaled(uint8_t* base) {
+  return Native60VolleyScaled(base) && Native60TugOfWarActive(base);
 }
 // Diagnostic: log once which fiber slot a corrected function runs in.
 inline void Native60NoteFiberContext(uint8_t* base, const char* site) {
@@ -4357,9 +4371,7 @@ DOAX2_NATIVE60_POS_PROBE(sub_8250A568)
 DOAX2_NATIVE60_POS_PROBE(sub_8250A728)
 DOAX2_NATIVE60_POS_PROBE(sub_8250BEB0)
 DOAX2_NATIVE60_POS_PROBE(sub_8250D530)
-DOAX2_NATIVE60_POS_PROBE(sub_8250D5F8)
 DOAX2_NATIVE60_POS_PROBE(sub_8250D7A0)
-DOAX2_NATIVE60_POS_PROBE(sub_8250DCF0)
 DOAX2_NATIVE60_POS_PROBE(sub_8250DF88)
 DOAX2_NATIVE60_POS_PROBE(sub_8250E260)
 DOAX2_NATIVE60_POS_PROBE(sub_8250E7A0)
@@ -4501,10 +4513,7 @@ DOAX2_NATIVE60_POS_PROBE(sub_825D3330)
 DOAX2_NATIVE60_POS_PROBE(sub_825D4010)
 DOAX2_NATIVE60_POS_PROBE(sub_825E7468)
 DOAX2_NATIVE60_POS_PROBE(sub_825E9478)
-DOAX2_NATIVE60_POS_PROBE(sub_825E9C58)
-DOAX2_NATIVE60_POS_PROBE(sub_825E9E48)
 DOAX2_NATIVE60_POS_PROBE(sub_825ECBE8)
-DOAX2_NATIVE60_POS_PROBE(sub_825EEF00)
 DOAX2_NATIVE60_POS_PROBE(sub_825F06A8)
 DOAX2_NATIVE60_POS_PROBE(sub_82611A50)
 DOAX2_NATIVE60_POS_PROBE(sub_82612330)
@@ -4693,11 +4702,6 @@ DOAX2_NATIVE60_POS_PROBE(sub_8269F298)
 DOAX2_NATIVE60_POS_PROBE(sub_8269F5C8)
 DOAX2_NATIVE60_POS_PROBE(sub_8269F9F0)
 DOAX2_NATIVE60_POS_PROBE(sub_8269FBF8)
-DOAX2_NATIVE60_POS_PROBE(sub_8269FCE0)
-DOAX2_NATIVE60_POS_PROBE(sub_8269FF40)
-DOAX2_NATIVE60_POS_PROBE(sub_826A02B0)
-DOAX2_NATIVE60_POS_PROBE(sub_826A0608)
-DOAX2_NATIVE60_POS_PROBE(sub_826A0F80)
 DOAX2_NATIVE60_POS_PROBE(sub_826A1560)
 DOAX2_NATIVE60_POS_PROBE(sub_826A16A8)
 DOAX2_NATIVE60_POS_PROBE(sub_826A1830)
@@ -4948,7 +4952,6 @@ DOAX2_NATIVE60_POS_PROBE(sub_8242CEF0)
 DOAX2_NATIVE60_POS_PROBE(sub_8242E050)
 DOAX2_NATIVE60_POS_PROBE(sub_8242E1C8)
 DOAX2_NATIVE60_POS_PROBE(sub_8242E268)
-DOAX2_NATIVE60_POS_PROBE(sub_8242E3F8)
 DOAX2_NATIVE60_POS_PROBE(sub_8242F1E0)
 DOAX2_NATIVE60_POS_PROBE(sub_8242F250)
 DOAX2_NATIVE60_POS_PROBE(sub_824300C0)
@@ -5069,9 +5072,7 @@ DOAX2_NATIVE60_POS_PROBE(sub_8269F0A8)
 DOAX2_NATIVE60_POS_PROBE(sub_8269F3A8)
 DOAX2_NATIVE60_POS_PROBE(sub_8269F488)
 DOAX2_NATIVE60_POS_PROBE(sub_8269FB38)
-DOAX2_NATIVE60_POS_PROBE(sub_826A0450)
 DOAX2_NATIVE60_POS_PROBE(sub_826A0AD0)
-DOAX2_NATIVE60_POS_PROBE(sub_826A0C48)
 DOAX2_NATIVE60_POS_PROBE(sub_826A13E8)
 DOAX2_NATIVE60_POS_PROBE(sub_826A14A8)
 DOAX2_NATIVE60_POS_PROBE(sub_826A1BF8)
@@ -5080,12 +5081,8 @@ DOAX2_NATIVE60_POS_PROBE(sub_826A1E98)
 DOAX2_NATIVE60_POS_PROBE(sub_826A2220)
 DOAX2_NATIVE60_POS_PROBE(sub_826A2340)
 DOAX2_NATIVE60_POS_PROBE(sub_826A2478)
-DOAX2_NATIVE60_POS_PROBE(sub_826A2580)
 DOAX2_NATIVE60_POS_PROBE(sub_826A2610)
-DOAX2_NATIVE60_POS_PROBE(sub_826A2818)
-DOAX2_NATIVE60_POS_PROBE(sub_826A2B68)
 DOAX2_NATIVE60_POS_PROBE(sub_826A2EF0)
-DOAX2_NATIVE60_POS_PROBE(sub_826A3238)
 DOAX2_NATIVE60_POS_PROBE(sub_826A32C8)
 DOAX2_NATIVE60_POS_PROBE(sub_826A33B8)
 // Pool Slide transform helpers (census: 826A34C8 runs ~10x per update after
@@ -6173,38 +6170,723 @@ struct Native60HeldCounters {
   }
 };
 
-// Tug of War CPU (camera mode 12): 826A1FD8 runs 826A2670(player) for CPU
-// girls each update (826A2220 for the human). In the pulling states (player
-// state +62 == 4/5) it adds a random per-character amount to the pull
-// accumulator 83957930 + p*16 + 4 and pulls each time it passes 30 (player
-// state +48 = pull value, else 1.0); it also rolls the CPU's other random
-// decisions (826A2818/826A2B68). At 60 Hz the CPU pulled twice as often
-// (user, log 265). Run it on alternate updates per CPU girl; on skipped
-// updates keep +48 at the no-pull value so a pull is never applied twice.
+namespace native60_tug {
+constexpr uint32_t kRopeObjAddr = 0x82E3AA70u;
+constexpr uint32_t kRopePauseFlagAddr = 0x82E2DD3Cu;
+
+enum class RopeCallMode : uint8_t {
+  kNone = 0,
+  kSim = 1,
+  kHold = 2,
+  kSettle = 3,
+};
+
+inline std::mutex rope_mutex;
+inline doax2::TugRopeMidpointState60 rope_state;
+inline thread_local RopeCallMode rope_mode = RopeCallMode::kNone;
+
+struct RopeModeGuard {
+  RopeCallMode prev;
+  explicit RopeModeGuard(RopeCallMode next) : prev(rope_mode) { rope_mode = next; }
+  ~RopeModeGuard() { rope_mode = prev; }
+};
+
+inline bool ValidGuestPtr(uint32_t ptr) {
+  return ptr >= 0x40000000u && ptr < 0xA0000000u;
+}
+
+inline std::array<doax2::TugRopeNodeState, doax2::kTugRopeNodeCount> ReadRopeNodes(
+    uint8_t* base, uint32_t nodes_addr) {
+  std::array<doax2::TugRopeNodeState, doax2::kTugRopeNodeCount> out{};
+  for (size_t i = 0; i < doax2::kTugRopeNodeCount; ++i) {
+    const uint32_t node = nodes_addr + uint32_t(i) * 112u;
+    for (uint32_t c = 0; c < 4u; ++c) {
+      out[i].pos[c] = Native60LoadFloat(base, node + c * 4u);
+      out[i].prev_pos[c] = Native60LoadFloat(base, node + 16u + c * 4u);
+      out[i].vel[c] = Native60LoadFloat(base, node + 32u + c * 4u);
+      out[i].prev_vel[c] = Native60LoadFloat(base, node + 48u + c * 4u);
+    }
+  }
+  return out;
+}
+
+inline void WriteRopeNodes(
+    uint8_t* base,
+    uint32_t nodes_addr,
+    const std::array<doax2::TugRopeNodeState, doax2::kTugRopeNodeCount>& nodes) {
+  for (size_t i = 0; i < doax2::kTugRopeNodeCount; ++i) {
+    const uint32_t node = nodes_addr + uint32_t(i) * 112u;
+    for (uint32_t c = 0; c < 4u; ++c) {
+      REX_STORE_U32(node + c * 4u, std::bit_cast<uint32_t>(nodes[i].pos[c]));
+      REX_STORE_U32(node + 16u + c * 4u, std::bit_cast<uint32_t>(nodes[i].prev_pos[c]));
+      REX_STORE_U32(node + 32u + c * 4u, std::bit_cast<uint32_t>(nodes[i].vel[c]));
+      REX_STORE_U32(node + 48u + c * 4u, std::bit_cast<uint32_t>(nodes[i].prev_vel[c]));
+    }
+  }
+}
+
+inline void ReadRopePins(
+    uint8_t* base,
+    uint32_t nodes_addr,
+    std::array<uint32_t, doax2::kTugRopeNodeCount>& pinned,
+    std::array<std::array<float, 4>, doax2::kTugRopeNodeCount>& pin_pos) {
+  for (size_t i = 0; i < doax2::kTugRopeNodeCount; ++i) {
+    const uint32_t node = nodes_addr + uint32_t(i) * 112u;
+    pinned[i] = REX_LOAD_U32(node + 96u);
+    for (uint32_t c = 0; c < 4u; ++c) {
+      pin_pos[i][c] = Native60LoadFloat(base, node + 80u + c * 4u);
+    }
+  }
+}
+
+inline void PaceFramesInState(uint8_t* base) {
+  static doax2::TugStepHold60 frames_hold{false};
+  if (!Native60TugScaled(base)) {
+    frames_hold.Reset();
+    return;
+  }
+  const uint32_t cur = REX_LOAD_U32(0x83957914u);
+  if (const auto fix = frames_hold.ObserveIncrement(cur)) {
+    REX_STORE_U32(0x83957914u, *fix);
+  }
+}
+}
+
+REX_EXTERN(__imp__sub_826A0F80);
+REX_HOOK_RAW(sub_826A0F80) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A0F80");
+  Native60MarkTugOfWarFrame();
+  __imp__sub_826A0F80(ctx, base);
+}
+
+REX_EXTERN(__imp__sub_8269FCE0);
+REX_HOOK_RAW(sub_8269FCE0) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8269FCE0");
+  Native60MarkTugOfWarFrame();
+  native60_tug::PaceFramesInState(base);
+  __imp__sub_8269FCE0(ctx, base);
+  if (Native60TugScaled(base) && int32_t(REX_LOAD_U32(0x83952DD0u)) == 20) {
+    REX_STORE_U32(0x83952DD0u, 40u);
+  }
+}
+
+REX_EXTERN(__imp__sub_8269FF40);
+REX_HOOK_RAW(sub_8269FF40) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8269FF40");
+  Native60MarkTugOfWarFrame();
+  native60_tug::PaceFramesInState(base);
+  static doax2::TugStepHold60 ready_hold{true};
+  if (!Native60TugScaled(base)) {
+    ready_hold.Reset();
+    __imp__sub_8269FF40(ctx, base);
+    return;
+  }
+  const uint8_t sub_before = REX_LOAD_U8(0x83957912u);
+  const uint32_t timer_before = REX_LOAD_U32(0x83957918u);
+  if (sub_before == 2u) {
+    if (const auto pre = ready_hold.Begin(timer_before)) {
+      REX_STORE_U32(0x83957918u, *pre);
+    }
+  }
+  __imp__sub_8269FF40(ctx, base);
+  const uint8_t sub_after = REX_LOAD_U8(0x83957912u);
+  const uint32_t timer_after = REX_LOAD_U32(0x83957918u);
+  if (sub_before == 1u && sub_after == 2u && int32_t(timer_after) > 0) {
+    REX_STORE_U32(0x83957918u, ready_hold.OnInitFallthroughDecrement(timer_after));
+  } else if (sub_before == 2u) {
+    if (const auto post = ready_hold.End(timer_after)) {
+      REX_STORE_U32(0x83957918u, *post);
+    }
+  } else {
+    ready_hold.Reset();
+  }
+}
+
+REX_EXTERN(__imp__sub_826A02B0);
+REX_HOOK_RAW(sub_826A02B0) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A02B0");
+  Native60MarkTugOfWarFrame();
+  native60_tug::PaceFramesInState(base);
+  static doax2::TugStepHold60 hud_delay_hold{true};
+  if (!Native60TugScaled(base)) {
+    hud_delay_hold.Reset();
+    __imp__sub_826A02B0(ctx, base);
+    return;
+  }
+  const int32_t delay_before = int32_t(REX_LOAD_U32(0x83952DD4u));
+  const bool track = delay_before > 0;
+  if (track) {
+    if (const auto pre = hud_delay_hold.Begin(uint32_t(delay_before))) {
+      REX_STORE_U32(0x83952DD4u, *pre);
+    }
+  } else {
+    hud_delay_hold.Reset();
+  }
+  __imp__sub_826A02B0(ctx, base);
+  if (track) {
+    const int32_t delay_after = int32_t(REX_LOAD_U32(0x83952DD4u));
+    if (delay_after >= 0) {
+      if (const auto post = hud_delay_hold.End(uint32_t(delay_after))) {
+        REX_STORE_U32(0x83952DD4u, *post);
+      }
+    } else {
+      hud_delay_hold.Reset();
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_826A0450);
+REX_HOOK_RAW(sub_826A0450) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A0450");
+  Native60MarkTugOfWarFrame();
+  native60_tug::PaceFramesInState(base);
+  __imp__sub_826A0450(ctx, base);
+}
+
+REX_EXTERN(__imp__sub_826A0608);
+REX_HOOK_RAW(sub_826A0608) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A0608");
+  Native60MarkTugOfWarFrame();
+  native60_tug::PaceFramesInState(base);
+  static doax2::TugStepHold60 payout_hold{true};
+  if (!Native60TugScaled(base)) {
+    payout_hold.Reset();
+    __imp__sub_826A0608(ctx, base);
+    return;
+  }
+  const uint8_t sub_before = REX_LOAD_U8(0x83957912u);
+  const uint8_t winner = REX_LOAD_U8(0x83957913u);
+  const bool track = (sub_before == 1u && winner == 0u);
+  if (track) {
+    const uint32_t cur = REX_LOAD_U32(0x8341F984u);
+    if (const auto pre = payout_hold.Begin(cur)) {
+      REX_STORE_U32(0x8341F984u, *pre);
+    }
+  } else {
+    payout_hold.Reset();
+  }
+  __imp__sub_826A0608(ctx, base);
+  if (track) {
+    const uint32_t after = REX_LOAD_U32(0x8341F984u);
+    if (const auto post = payout_hold.End(after)) {
+      REX_STORE_U32(0x8341F984u, *post);
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_826A0C48);
+REX_HOOK_RAW(sub_826A0C48) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A0C48");
+  static doax2::TugStepHold60 splash_cd_hold{true};
+  if (!Native60TugScaled(base)) {
+    splash_cd_hold.Reset();
+    __imp__sub_826A0C48(ctx, base);
+    return;
+  }
+  const float vx_before = Native60LoadFloat(base, 0x839578D0u + 32u);
+  const float vz_before = Native60LoadFloat(base, 0x839578D0u + 36u);
+  const int32_t cd_before = int32_t(REX_LOAD_U32(0x839578D0u + 48u));
+  const bool track_cd = cd_before > 0;
+  if (track_cd) {
+    if (const auto pre = splash_cd_hold.Begin(uint32_t(cd_before))) {
+      REX_STORE_U32(0x839578D0u + 48u, *pre);
+    }
+  } else {
+    splash_cd_hold.Reset();
+  }
+  __imp__sub_826A0C48(ctx, base);
+  const float damp_30 = Native60LoadFloat(base, 0x82064468u);
+  const float vx_after = Native60LoadFloat(base, 0x839578D0u + 32u);
+  const float vz_after = Native60LoadFloat(base, 0x839578D0u + 36u);
+  if (const auto pv = doax2::PaceTugFloatVelocityDamp(vx_before, vx_after, damp_30)) {
+    REX_STORE_U32(0x839578D0u + 32u, std::bit_cast<uint32_t>(*pv));
+  }
+  if (const auto pv = doax2::PaceTugFloatVelocityDamp(vz_before, vz_after, damp_30)) {
+    REX_STORE_U32(0x839578D0u + 36u, std::bit_cast<uint32_t>(*pv));
+  }
+  if (track_cd) {
+    const int32_t cd_after = int32_t(REX_LOAD_U32(0x839578D0u + 48u));
+    if (cd_after >= 0) {
+      if (const auto post = splash_cd_hold.End(uint32_t(cd_after))) {
+        REX_STORE_U32(0x839578D0u + 48u, *post);
+      }
+    } else {
+      splash_cd_hold.Reset();
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_826A2580);
+REX_HOOK_RAW(sub_826A2580) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A2580");
+  static std::array<doax2::TugMashBoostHold60, 4> mash_holds{};
+  const uint32_t player = ctx.r3.u32 & 0xFFu;
+  if (!Native60TugScaled(base) || player >= 4u) {
+    if (player < 4u) mash_holds[player].Reset();
+    __imp__sub_826A2580(ctx, base);
+    return;
+  }
+  const uint32_t wrapper = 0x83957C80u + player * 64u;
+  const uint32_t count_before = REX_LOAD_U32(wrapper + 36u);
+  __imp__sub_826A2580(ctx, base);
+  const uint32_t player_obj = REX_LOAD_U32(wrapper + 0u);
+  if (!native60_tug::ValidGuestPtr(player_obj)) {
+    mash_holds[player].Reset();
+    return;
+  }
+  const uint8_t phase = REX_LOAD_U8(player_obj + 62u);
+  const uint32_t count_after = REX_LOAD_U32(wrapper + 36u);
+  const float speed_after = Native60LoadFloat(base, player_obj + 48u);
+  if (const auto fix = mash_holds[player].Step(phase, count_before, count_after, speed_after)) {
+    REX_STORE_U32(player_obj + 48u, std::bit_cast<uint32_t>(*fix));
+  }
+}
+
+REX_EXTERN(__imp__sub_826A2818);
+REX_HOOK_RAW(sub_826A2818) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A2818");
+  static std::array<doax2::TugAiCooldownHold60, 4> ai_holds{};
+  const uint32_t player = ctx.r3.u32 & 0xFFu;
+  if (!Native60TugScaled(base) || player >= 2u || REX_LOAD_U8(0x833B745Du) != 3u) {
+    if (player < 4u) ai_holds[player].Reset();
+    __imp__sub_826A2818(ctx, base);
+    return;
+  }
+  const uint32_t ai_cd_addr = 0x8395792Cu + player * 16u;
+  const uint32_t opp_wrapper = 0x83957C80u + (player == 0u ? 64u : 0u);
+  const uint32_t opp_obj = REX_LOAD_U32(opp_wrapper + 0u);
+  bool edge_active = false;
+  if (native60_tug::ValidGuestPtr(opp_obj)) {
+    const uint8_t opp_phase = REX_LOAD_U8(opp_obj + 62u);
+    const uint8_t opp_prev_phase = REX_LOAD_U8(opp_wrapper + 42u);
+    const uint8_t opp_sub69 = REX_LOAD_U8(opp_obj + 69u);
+    const uint8_t opp_prev_sub69 = REX_LOAD_U8(opp_wrapper + 45u);
+    edge_active = (opp_phase == 1u && opp_prev_phase != 1u) ||
+                  (opp_phase == 2u && opp_sub69 == 2u && opp_prev_sub69 != 2u);
+  }
+  const int32_t cd_before = int32_t(REX_LOAD_U32(ai_cd_addr));
+  if (const auto pre = ai_holds[player].Begin(cd_before, edge_active, true)) {
+    REX_STORE_U32(ai_cd_addr, uint32_t(*pre));
+  }
+  __imp__sub_826A2818(ctx, base);
+  const int32_t cd_after = int32_t(REX_LOAD_U32(ai_cd_addr));
+  if (const auto post = ai_holds[player].End(cd_after)) {
+    REX_STORE_U32(ai_cd_addr, uint32_t(*post));
+  }
+}
+
+REX_EXTERN(__imp__sub_826A2B68);
+REX_HOOK_RAW(sub_826A2B68) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A2B68");
+  static std::array<doax2::TugAiCooldownHold60, 4> clinch_holds{};
+  const uint32_t player = ctx.r3.u32 & 0xFFu;
+  if (!Native60TugScaled(base) || player >= 2u || REX_LOAD_U8(0x833B745Du) != 3u) {
+    if (player < 4u) clinch_holds[player].Reset();
+    __imp__sub_826A2B68(ctx, base);
+    return;
+  }
+  const uint32_t ai_base = 0x8395792Cu + player * 16u;
+  const int32_t anim_frame = int32_t(REX_LOAD_U32(0x834271A0u + player * 288u + 80u));
+  const int32_t clinch_sub = int32_t(REX_LOAD_U32(ai_base + 8u));
+  const int32_t cd_before = int32_t(REX_LOAD_U32(ai_base + 0u));
+  const bool track = (anim_frame >= 50 && clinch_sub == 2 && cd_before > 0);
+  if (track) {
+    clinch_holds[player].Begin(cd_before, false, false);
+  } else {
+    clinch_holds[player].Reset();
+  }
+  __imp__sub_826A2B68(ctx, base);
+  if (track) {
+    const int32_t cd_after = int32_t(REX_LOAD_U32(ai_base + 0u));
+    if (const auto post = clinch_holds[player].End(cd_after)) {
+      REX_STORE_U32(ai_base + 0u, uint32_t(*post));
+    }
+  }
+}
+
 REX_EXTERN(__imp__sub_826A2670);
 REX_HOOK_RAW(sub_826A2670) {
   Native60WriterProbeScope native60_probe_scope(base, "sub_826A2670");
-  const uint32_t player = ctx.r3.u32 & 0xFF;
-  if (float(REXCVAR_GET(doax2_native60_tick_scale)) != 0.5f || player >= 4) {
+  static std::array<doax2::TugCpuMashPacer60, 4> cpu_mash{};
+  const uint32_t player = ctx.r3.u32 & 0xFFu;
+  if (!Native60TugScaled(base) || player >= 4u) {
+    if (player < 4u) cpu_mash[player].Reset();
     __imp__sub_826A2670(ctx, base);
     return;
   }
-  static std::array<bool, 4> skip{};
-  static uint64_t skipped = 0;
-  skip[player] = !skip[player];
-  if (!skip[player]) {
-    __imp__sub_826A2670(ctx, base);
+  const uint32_t wrapper = 0x83957C80u + player * 64u;
+  const uint32_t ai_mash_addr = 0x83957930u + player * 16u;
+  const uint32_t accum_before = REX_LOAD_U32(ai_mash_addr);
+  const uint32_t count_before = REX_LOAD_U32(wrapper + 36u);
+  __imp__sub_826A2670(ctx, base);
+  const uint32_t player_obj = REX_LOAD_U32(wrapper + 0u);
+  if (!native60_tug::ValidGuestPtr(player_obj)) {
+    cpu_mash[player].Reset();
     return;
   }
-  const uint32_t state = REX_LOAD_U32(0x83957C80 + player * 64);
-  if (state >= 0x40000000 && state < 0xA0000000) {
-    const uint8_t phase = REX_LOAD_U8(state + 62);
-    // 82063DE0 is the 1.0f constant 826A2670 stores when it does not pull.
-    if ((phase == 4 || phase == 5) && Native60LoadFloat(base, 0x82063DE0) == 1.0f)
-      REX_STORE_U32(state + 48, std::bit_cast<uint32_t>(1.0f));
+  const uint8_t phase_after = REX_LOAD_U8(player_obj + 62u);
+  const float speed_after = Native60LoadFloat(base, player_obj + 48u);
+  if (const auto ov = cpu_mash[player].Step(phase_after, accum_before, count_before, speed_after)) {
+    REX_STORE_U32(ai_mash_addr, ov->accum);
+    REX_STORE_U32(wrapper + 36u, ov->count);
+    REX_STORE_U32(player_obj + 48u, std::bit_cast<uint32_t>(ov->speed));
   }
-  if (++skipped <= 4 || skipped % 1800 == 0)
-    REXLOG_INFO("DOAX2 native60 tug of war CPU paced: skipped={} player={}", skipped, player);
+}
+
+REX_EXTERN(__imp__sub_826A3238);
+REX_HOOK_RAW(sub_826A3238) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A3238");
+  const uint32_t player = ctx.r3.u32;
+  if (!Native60TugScaled(base) || player >= 2u) {
+    __imp__sub_826A3238(ctx, base);
+    return;
+  }
+  const uint32_t ring = 0x83957960u + player * 200u;
+  const uint32_t head = REX_LOAD_U32(ring + 192u);
+  std::array<doax2::TugInputHistoryEntry, 16> entries{};
+  for (uint32_t i = 0; i < 16u; ++i) {
+    entries[i] = {
+        REX_LOAD_U32(ring + i * 12u + 0u),
+        REX_LOAD_U32(ring + i * 12u + 4u),
+        REX_LOAD_U32(ring + i * 12u + 8u),
+    };
+  }
+  ctx.r3.u64 = doax2::TugLookbackAgeMatch(
+      entries, head, doax2::kTugLookbackMask, doax2::kTugLookbackMaxAge60);
+}
+
+REX_EXTERN(__imp__sub_825E9C58);
+REX_HOOK_RAW(sub_825E9C58) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_825E9C58");
+  const bool active = float(REXCVAR_GET(doax2_native60_tick_scale)) == 0.5f &&
+                      REX_LOAD_U32(0x834204BCu) != 0u && REX_LOAD_U32(0x833B7454u) == 3u;
+  if (!active) {
+    __imp__sub_825E9C58(ctx, base);
+    return;
+  }
+  if (REX_LOAD_U8(0x83957910u) == 1u && REX_LOAD_U8(0x83957912u) == 1u) {
+    std::lock_guard lock(native60_tug::rope_mutex);
+    native60_tug::rope_state.Reset();
+  }
+  native60_tug::RopeModeGuard guard(native60_tug::RopeCallMode::kSettle);
+  __imp__sub_825E9C58(ctx, base);
+}
+
+REX_EXTERN(__imp__sub_825E9E48);
+REX_HOOK_RAW(sub_825E9E48) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_825E9E48");
+  if (!Native60TugScaled(base)) {
+    std::lock_guard lock(native60_tug::rope_mutex);
+    native60_tug::rope_state.Reset();
+    __imp__sub_825E9E48(ctx, base);
+    return;
+  }
+  if (REX_LOAD_U32(native60_tug::kRopePauseFlagAddr) != 0u) {
+    __imp__sub_825E9E48(ctx, base);
+    return;
+  }
+  const uint32_t cfg_addr = REX_LOAD_U32(native60_tug::kRopeObjAddr + 48u);
+  const uint32_t nodes_addr = REX_LOAD_U32(native60_tug::kRopeObjAddr + 52u);
+  if (!native60_tug::ValidGuestPtr(cfg_addr) || !native60_tug::ValidGuestPtr(nodes_addr) ||
+      REX_LOAD_U32(cfg_addr + 20u) != doax2::kTugRopeNodeCount) {
+    __imp__sub_825E9E48(ctx, base);
+    return;
+  }
+  native60_tug::RopeCallMode next_mode = native60_tug::RopeCallMode::kSim;
+  {
+    std::lock_guard lock(native60_tug::rope_mutex);
+    if (native60_tug::rope_state.IsHoldTick()) {
+      next_mode = native60_tug::RopeCallMode::kHold;
+    } else if (native60_tug::rope_state.has_sim) {
+      native60_tug::WriteRopeNodes(base, nodes_addr, native60_tug::rope_state.cur_sim);
+    }
+  }
+  native60_tug::RopeModeGuard guard(next_mode);
+  __imp__sub_825E9E48(ctx, base);
+}
+
+REX_EXTERN(__imp__sub_825B1348);
+REX_HOOK_RAW(sub_825B1348) {
+  const auto mode = native60_tug::rope_mode;
+  if (mode == native60_tug::RopeCallMode::kNone || ctx.r3.u32 != native60_tug::kRopeObjAddr) {
+    __imp__sub_825B1348(ctx, base);
+    return;
+  }
+  const uint32_t cfg_addr = REX_LOAD_U32(native60_tug::kRopeObjAddr + 48u);
+  const uint32_t nodes_addr = REX_LOAD_U32(native60_tug::kRopeObjAddr + 52u);
+  if (!native60_tug::ValidGuestPtr(cfg_addr) || !native60_tug::ValidGuestPtr(nodes_addr) ||
+      REX_LOAD_U32(cfg_addr + 20u) != doax2::kTugRopeNodeCount) {
+    __imp__sub_825B1348(ctx, base);
+    return;
+  }
+  if (mode == native60_tug::RopeCallMode::kHold) {
+    std::lock_guard lock(native60_tug::rope_mutex);
+    if (native60_tug::rope_state.has_sim) {
+      std::array<uint32_t, doax2::kTugRopeNodeCount> pinned{};
+      std::array<std::array<float, 4>, doax2::kTugRopeNodeCount> pin_pos{};
+      native60_tug::ReadRopePins(base, nodes_addr, pinned, pin_pos);
+      native60_tug::WriteRopeNodes(base, nodes_addr, native60_tug::rope_state.cur_sim);
+      for (size_t i = 0; i < doax2::kTugRopeNodeCount; ++i) {
+        if (pinned[i] == 0u) continue;
+        const uint32_t node = nodes_addr + uint32_t(i) * 112u;
+        for (uint32_t c = 0; c < 4u; ++c) {
+          REX_STORE_U32(node + c * 4u, std::bit_cast<uint32_t>(pin_pos[i][c]));
+          REX_STORE_U32(node + 32u + c * 4u, 0u);
+        }
+      }
+      native60_tug::rope_state.ConsumeHoldTick();
+      return;
+    }
+  }
+  const float game_step = Native60LoadFloat(base, kNative60GameStep);
+  const float grav_orig = Native60LoadFloat(base, cfg_addr + 4u);
+  const float damp_orig = Native60LoadFloat(base, cfg_addr + 8u);
+  const auto comp = doax2::ComputeTugRopeCfgCompensation(grav_orig, damp_orig, game_step);
+  if (comp) {
+    REX_STORE_U32(cfg_addr + 4u, std::bit_cast<uint32_t>(comp->gravity));
+    REX_STORE_U32(cfg_addr + 8u, std::bit_cast<uint32_t>(comp->damping));
+  }
+  __imp__sub_825B1348(ctx, base);
+  if (comp) {
+    REX_STORE_U32(cfg_addr + 4u, std::bit_cast<uint32_t>(grav_orig));
+    REX_STORE_U32(cfg_addr + 8u, std::bit_cast<uint32_t>(damp_orig));
+  }
+  if (mode == native60_tug::RopeCallMode::kSim) {
+    std::lock_guard lock(native60_tug::rope_mutex);
+    const auto after_sim = native60_tug::ReadRopeNodes(base, nodes_addr);
+    std::array<uint32_t, doax2::kTugRopeNodeCount> pinned{};
+    std::array<std::array<float, 4>, doax2::kTugRopeNodeCount> pin_pos{};
+    native60_tug::ReadRopePins(base, nodes_addr, pinned, pin_pos);
+    native60_tug::rope_state.CommitSimStep(after_sim);
+    const auto mid = native60_tug::rope_state.ComputeMidpointPositions(pinned, pin_pos);
+    for (size_t i = 0; i < doax2::kTugRopeNodeCount; ++i) {
+      const uint32_t node = nodes_addr + uint32_t(i) * 112u;
+      for (uint32_t c = 0; c < 4u; ++c) {
+        REX_STORE_U32(node + c * 4u, std::bit_cast<uint32_t>(mid[i][c]));
+      }
+    }
+  } else if (mode == native60_tug::RopeCallMode::kSettle) {
+    std::lock_guard lock(native60_tug::rope_mutex);
+    native60_tug::rope_state.Reset();
+  }
+}
+
+REX_EXTERN(__imp__sub_8242E3F8);
+REX_HOOK_RAW(sub_8242E3F8) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8242E3F8");
+  const bool scaled = Native60TugScaled(base);
+  const float fov_before = scaled ? Native60LoadFloat(base, 0x83983EACu) : 0.0f;
+  __imp__sub_8242E3F8(ctx, base);
+  if (scaled) {
+    const float step_30 = Native60LoadFloat(base, 0x823EC39Cu);
+    const float fov_after = Native60LoadFloat(base, 0x83983EACu);
+    if (const auto paced = doax2::PaceTugFallFovStep(fov_before, fov_after, step_30)) {
+      REX_STORE_U32(0x83983EACu, std::bit_cast<uint32_t>(*paced));
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_8250DCF0);
+REX_HOOK_RAW(sub_8250DCF0) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8250DCF0");
+  const uint32_t player = ctx.r3.u32;
+  const uint32_t layer = ctx.r4.u32;
+  if (Native60TugScaled(base) && player < 4u && native60_tug::ValidGuestPtr(layer)) {
+    const uint8_t req = REX_LOAD_U8(0x8342CA10u + player);
+    if (req != 0u) {
+      REX_STORE_U16(layer + 44u, doax2::TugDoubleDurationU16(uint16_t(req)));
+      REX_STORE_U8(layer + 49u, 1u);
+      REX_STORE_U8(0x8342CA10u + player, 0u);
+    } else if (REX_LOAD_U8(layer + 49u) != 0u) {
+      const uint16_t dur = REX_LOAD_U16(layer + 44u);
+      if (dur != 0u) {
+        REX_STORE_U16(layer + 44u, doax2::TugDoubleDurationU16(dur));
+      }
+    }
+  }
+  __imp__sub_8250DCF0(ctx, base);
+}
+
+REX_EXTERN(__imp__sub_8250D5F8);
+REX_HOOK_RAW(sub_8250D5F8) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8250D5F8");
+  static std::array<doax2::TugStepHold60, 4> d5f8_holds = {{{true}, {true}, {true}, {true}}};
+  const uint32_t player = ctx.r3.u32;
+  if (!Native60TugScaled(base) || player >= 4u) {
+    if (player < 4u) d5f8_holds[player].Reset();
+    __imp__sub_8250D5F8(ctx, base);
+    return;
+  }
+  const uint32_t cd_addr = 0x83426FD0u + player * 116u + 96u;
+  const uint16_t before = REX_LOAD_U16(cd_addr);
+  if (const auto pre = d5f8_holds[player].Begin(uint32_t(before))) {
+    REX_STORE_U16(cd_addr, uint16_t(*pre));
+  }
+  __imp__sub_8250D5F8(ctx, base);
+  const uint16_t after = REX_LOAD_U16(cd_addr);
+  if (const auto post = d5f8_holds[player].End(uint32_t(after))) {
+    REX_STORE_U16(cd_addr, uint16_t(*post));
+  }
+}
+
+REX_EXTERN(__imp__sub_825EEF00);
+REX_HOOK_RAW(sub_825EEF00) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_825EEF00");
+  static std::mutex splash_mutex;
+  static doax2::TugSplashHistory60 splash_history;
+  if (!Native60TugScaled(base)) {
+    std::lock_guard lock(splash_mutex);
+    splash_history.Reset();
+    __imp__sub_825EEF00(ctx, base);
+    return;
+  }
+  std::array<float, doax2::kTugSplashSlotCount> before_y{};
+  for (size_t i = 0; i < doax2::kTugSplashSlotCount; ++i) {
+    before_y[i] = Native60LoadFloat(base, 0x83DC8BF0u + uint32_t(i) * 4u);
+  }
+  const float water_y = Native60LoadFloat(base, 0x821E083Cu);
+  std::array<float, doax2::kTugSplashSlotCount> prepared{};
+  {
+    std::lock_guard lock(splash_mutex);
+    prepared = splash_history.Prepare(before_y, water_y);
+  }
+  for (size_t i = 0; i < doax2::kTugSplashSlotCount; ++i) {
+    if (prepared[i] != before_y[i]) {
+      REX_STORE_U32(0x83DC8BF0u + uint32_t(i) * 4u, std::bit_cast<uint32_t>(prepared[i]));
+    }
+  }
+  __imp__sub_825EEF00(ctx, base);
+  {
+    std::lock_guard lock(splash_mutex);
+    for (size_t i = 0; i < doax2::kTugSplashSlotCount; ++i) {
+      const float after_y = Native60LoadFloat(base, 0x83DC8BF0u + uint32_t(i) * 4u);
+      if (const auto restore = splash_history.ResolveUntouched(i, after_y)) {
+        REX_STORE_U32(0x83DC8BF0u + uint32_t(i) * 4u, std::bit_cast<uint32_t>(*restore));
+      }
+    }
+    splash_history.Commit();
+  }
+}
+
+REX_EXTERN(__imp__sub_824DABF0);
+REX_HOOK_RAW(sub_824DABF0) {
+  const uint32_t params = ctx.r5.u32;
+  const bool scaled = Native60TugScaled(base) && native60_tug::ValidGuestPtr(params);
+  uint16_t orig_frames = 0u;
+  uint16_t orig_delay = 0u;
+  if (scaled) {
+    orig_frames = REX_LOAD_U16(params + 8u);
+    orig_delay = REX_LOAD_U16(params + 10u);
+    if (int16_t(orig_frames) > 0) {
+      REX_STORE_U16(params + 8u, doax2::TugDoubleDurationU16(orig_frames));
+    }
+    if (int16_t(orig_delay) > 0) {
+      REX_STORE_U16(params + 10u, doax2::TugDoubleDurationU16(orig_delay));
+    }
+  }
+  __imp__sub_824DABF0(ctx, base);
+  if (scaled) {
+    REX_STORE_U16(params + 8u, orig_frames);
+    REX_STORE_U16(params + 10u, orig_delay);
+  }
+}
+
+REX_EXTERN(__imp__sub_824FF258);
+REX_HOOK_RAW(sub_824FF258) {
+  static doax2::TugStepHold60 card_hold{false};
+  if (!Native60TugScaled(base)) {
+    card_hold.Reset();
+    __imp__sub_824FF258(ctx, base);
+    return;
+  }
+  const uint32_t cur = REX_LOAD_U32(0x834204CCu);
+  card_hold.Begin(cur);
+  __imp__sub_824FF258(ctx, base);
+  const uint32_t after = REX_LOAD_U32(0x834204CCu);
+  if (const auto post = card_hold.End(after)) {
+    REX_STORE_U32(0x834204CCu, *post);
+  }
+}
+
+namespace native60_tug {
+inline void PaceTugBannerTick(
+    PPCContext& ctx,
+    uint8_t* base,
+    void (*fn)(PPCContext&, uint8_t*)) {
+  static std::array<doax2::TugBannerPairedHold60, 2> banner_holds{};
+  if (!Native60TugScaled(base)) {
+    for (auto& h : banner_holds) {
+      h.Reset();
+    }
+    fn(ctx, base);
+    return;
+  }
+  const uint32_t obj = ctx.r3.u32;
+  int slot = -1;
+  if (obj == 0x82E25408u) {
+    slot = 0;
+  } else if (obj == 0x82E257A0u) {
+    slot = 1;
+  }
+  if (slot < 0 || REX_LOAD_U8(0x833B74B1u) != 0u) {
+    fn(ctx, base);
+    return;
+  }
+  auto& hold = banner_holds[size_t(slot)];
+  const int32_t elapsed_before = int32_t(REX_LOAD_U32(obj + 4u));
+  const int32_t rem_before = int32_t(REX_LOAD_U32(obj + 8u));
+  if (const auto pre = hold.Begin(elapsed_before, rem_before)) {
+    REX_STORE_U32(obj + 8u, *pre);
+  }
+  fn(ctx, base);
+  const uint32_t rem_after = REX_LOAD_U32(obj + 8u);
+  const auto action = hold.End(rem_after);
+  if (action.store_remaining) {
+    REX_STORE_U32(obj + 8u, *action.store_remaining);
+  }
+  if (action.store_elapsed) {
+    REX_STORE_U32(obj + 4u, uint32_t(*action.store_elapsed));
+  }
+}
+}
+
+REX_EXTERN(__imp__sub_824F3740);
+REX_HOOK_RAW(sub_824F3740) {
+  native60_tug::PaceTugBannerTick(ctx, base, __imp__sub_824F3740);
+}
+
+REX_EXTERN(__imp__sub_824F3890);
+REX_HOOK_RAW(sub_824F3890) {
+  native60_tug::PaceTugBannerTick(ctx, base, __imp__sub_824F3890);
+}
+
+REX_EXTERN(__imp__sub_824F40D0);
+REX_HOOK_RAW(sub_824F40D0) {
+  native60_tug::PaceTugBannerTick(ctx, base, __imp__sub_824F40D0);
+}
+
+REX_EXTERN(__imp__sub_826B2890);
+REX_HOOK_RAW(sub_826B2890) {
+  static doax2::TugWaterWipePacer60 wipe_pacer{};
+  if (!Native60TugScaled(base)) {
+    wipe_pacer.Reset();
+    __imp__sub_826B2890(ctx, base);
+    return;
+  }
+  const uint32_t rem = REX_LOAD_U32(0x83961318u);
+  const uint32_t total = REX_LOAD_U32(0x83961320u);
+  const uint32_t sprite_idx = REX_LOAD_U32(0x83986BF4u);
+  const bool paused = (REX_LOAD_U8(0x833B74B1u) != 0u);
+  if (const auto doubled = wipe_pacer.Begin(rem, total, sprite_idx, paused)) {
+    REX_STORE_U32(0x83961318u, *doubled);
+    REX_STORE_U32(0x83961320u, *doubled);
+  }
+  __imp__sub_826B2890(ctx, base);
+  const uint32_t rem_after = REX_LOAD_U32(0x83961318u);
+  const uint32_t sprite_after = REX_LOAD_U32(0x83986BF4u);
+  if (const auto restore = wipe_pacer.End(rem_after, sprite_after)) {
+    REX_STORE_U32(0x83986BF4u, *restore);
+  }
 }
 
 // Niki Marina jet controls (logs 281/282/283): 82631908(rec) runs once per
@@ -6561,7 +7243,8 @@ REX_HOOK_RAW(sub_82513930) {
     }
   }
   if (float(REXCVAR_GET(doax2_native60_tick_scale)) != 0.5f ||
-      !(Native60JetRaceActive() || Native60VolleyballActive(base))) {
+      !(Native60JetRaceActive() || Native60VolleyballActive(base) ||
+        Native60TugOfWarActive(base))) {
     __imp__sub_82513930(ctx, base);
     return;
   }

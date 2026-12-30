@@ -3,6 +3,7 @@
 #include "../src/doax2_native60_jetski.h"
 #include "../src/doax2_native60_volleyball_gameplay.h"
 #include "../src/doax2_native60_volleyball_fx.h"
+#include "../src/doax2_native60_tugofwar.h"
 
 #include <array>
 #include <cmath>
@@ -721,6 +722,294 @@ int main() {
     Check(frames == 6 && std::fabs(pos[0]) <= 1e-5f && std::fabs(pos[1] - 3.0f) <= 1e-5f &&
               std::fabs(pos[2] - 5.0f) <= 1e-5f,
           "scripted path completes 3 keyframes in 6 smooth frames with zero drift");
+  }
+  {
+    doax2::TugStepHold60 cd{true};
+    uint32_t val = 90u;
+    int ticks = 0;
+    while (val > 0u && ticks < 250) {
+      if (const auto pre = cd.Begin(val)) val = *pre;
+      val -= 1u;
+      if (const auto post = cd.End(val)) val = *post;
+      ++ticks;
+    }
+    Check(ticks == 180 && val == 0u,
+          "tug countdown 90 takes exact 180 frames including 1 -> 0 pre-hold");
+    val = 60u;
+    ticks = 0;
+    while (val > 0u && ticks < 200) {
+      if (const auto pre = cd.Begin(val)) val = *pre;
+      val -= 1u;
+      if (const auto post = cd.End(val)) val = *post;
+      ++ticks;
+    }
+    Check(ticks == 120 && val == 0u, "tug reloaded countdown 60 takes exact 120 frames");
+    val = 1u;
+    if (const auto pre = cd.Begin(val)) val = *pre;
+    Check(val == 2u, "tug countdown pre-bumps 1 -> 2 on held frame");
+    if (const auto post = cd.End(val)) val = *post;
+    Check(val == 1u, "tug countdown restores 2 -> 1 when game did not decrement");
+
+    doax2::TugStepHold60 ready{true};
+    uint32_t rval = 29u;
+    rval = ready.OnInitFallthroughDecrement(rval);
+    Check(rval == 30u, "tug READY-GO fallthrough restores initial count 30");
+    int rticks = 1;
+    while (rval > 0u && rticks < 100) {
+      if (const auto pre = ready.Begin(rval)) rval = *pre;
+      rval -= 1u;
+      if (const auto post = ready.End(rval)) rval = *post;
+      ++rticks;
+    }
+    Check(rticks == 60 && rval == 0u, "tug READY-GO countdown 30 takes exact 60 frames");
+
+    doax2::TugStepHold60 up{false};
+    uint32_t frames_in_state = 0u;
+    int unlocked_frame = -1;
+    for (int f = 0; f < 20; ++f) {
+      if (f > 0) frames_in_state += 1u;
+      if (const auto fix = up.ObserveIncrement(frames_in_state)) frames_in_state = *fix;
+      if (frames_in_state > 5u) {
+        unlocked_frame = f;
+        break;
+      }
+    }
+    Check(unlocked_frame == 12, "tug frames_in_state > 5 unlocks on exact 12th 60-Hz frame");
+
+    doax2::TugMashBoostHold60 mash;
+    uint32_t mash_cnt = 0u;
+    float extra_anim = 0.0f;
+    for (int f = 0; f < 24; ++f) {
+      const uint32_t before_cnt = mash_cnt;
+      float speed = 1.0f;
+      if (f < 8) {
+        mash_cnt += 1u;
+        speed = 2.0f;
+      }
+      if (const auto fix = mash.Step(4u, before_cnt, mash_cnt, speed)) speed = *fix;
+      extra_anim += (speed - 1.0f) * 0.5f;
+    }
+    Check(std::fabs(extra_anim - 8.0f) <= 1e-6f,
+          "tug human 8 rapid mash presses yield exact +8.0 extra anim frames");
+    Check(!mash.Step(0u, 8u, 8u, 1.0f).has_value() && mash.carry_ticks == 0,
+          "tug human mash carry resets on phase exit");
+
+    doax2::TugCpuMashPacer60 cpu_mash;
+    uint32_t accum = 0u;
+    uint32_t cpu_cnt = 0u;
+    float cpu_extra = 0.0f;
+    for (int f = 0; f < 20; ++f) {
+      const uint32_t ab = accum;
+      const uint32_t cb = cpu_cnt;
+      accum += 12u;
+      float speed = 1.0f;
+      if (accum > 30u) {
+        speed = 2.0f;
+        cpu_cnt += 1u;
+        accum %= 30u;
+      }
+      if (const auto ov = cpu_mash.Step(4u, ab, cb, speed)) {
+        accum = ov->accum;
+        cpu_cnt = ov->count;
+        speed = ov->speed;
+      }
+      cpu_extra += (speed - 1.0f) * 0.5f;
+    }
+    Check(cpu_cnt == 3u && std::fabs(cpu_extra - 3.0f) <= 1e-6f,
+          "tug CPU mash steps at exact 30 Hz and yields +1.0 extra anim frame per pulse");
+
+    doax2::TugAiCooldownHold60 ai_cd;
+    int32_t cd_val = 3;
+    int idle_fires = 0;
+    int first_idle_tick = -1;
+    for (int f = 1; f <= 10; ++f) {
+      if (const auto pre = ai_cd.Begin(cd_val, false, true)) cd_val = *pre;
+      if (cd_val > 0) {
+        cd_val -= 1;
+      } else {
+        ++idle_fires;
+        if (first_idle_tick < 0) first_idle_tick = f;
+      }
+      if (const auto post = ai_cd.End(cd_val)) cd_val = *post;
+    }
+    Check(first_idle_tick == 8 && idle_fires == 2,
+          "tug AI cooldown 3 fires first idle roll on tick 8 and paces cd==0 at 30 Hz");
+    cd_val = 0;
+    Check(!ai_cd.Begin(cd_val, true, true).has_value(),
+          "tug AI 1-frame opponent edge never gated on held tick");
+
+    std::array<doax2::TugInputHistoryEntry, 16> ring{};
+    for (auto& e : ring) e = {999u, 0u, 0u};
+    ring[4] = {1u, 0x4u, 0x4u};
+    ring[5] = {12u, 0u, 0u};
+    Check(doax2::TugLookbackAgeMatch(ring, 5u, doax2::kTugLookbackMask, 12) == 0x4u,
+          "tug lookback matches 12-frame-old (200ms) press and returns full edge word");
+    ring[5] = {13u, 0u, 0u};
+    Check(doax2::TugLookbackAgeMatch(ring, 5u, doax2::kTugLookbackMask, 12) == 0u,
+          "tug lookback rejects 13-frame-old press");
+    ring[4] = {1u, 0x18u, 0x18u};
+    ring[5] = {5u, 0u, 0u};
+    Check(doax2::TugLookbackAgeMatch(ring, 5u, doax2::kTugLookbackMask, 12) == 0x18u,
+          "tug lookback returns full edge word including upper bits");
+
+    const auto rope_comp = doax2::ComputeTugRopeCfgCompensation(-0.02f, 0.90f, 0.5f);
+    Check(rope_comp.has_value() && std::fabs(rope_comp->gravity * 0.5f - (-0.02f)) <= 1e-6f &&
+              std::fabs(std::pow(rope_comp->damping, 1.0f / 0.5f) - 0.90f) <= 1e-5f,
+          "tug rope cfg compensation cancels 0.5 game_step gravity and inverted powf exponent");
+    Check(!doax2::ComputeTugRopeCfgCompensation(-0.02f, 0.90f, 1.0f).has_value(),
+          "tug rope cfg compensation inactive at 1.0 game_step");
+
+    doax2::TugRopeMidpointState60 rope;
+    std::array<doax2::TugRopeNodeState, doax2::kTugRopeNodeCount> s0{};
+    std::array<doax2::TugRopeNodeState, doax2::kTugRopeNodeCount> s1{};
+    std::array<uint32_t, doax2::kTugRopeNodeCount> pinned{};
+    std::array<std::array<float, 4>, doax2::kTugRopeNodeCount> pin_pos{};
+    for (size_t i = 0; i < doax2::kTugRopeNodeCount; ++i) {
+      s0[i].pos = {float(i), 0.0f, 0.0f, 1.0f};
+      s1[i].pos = {float(i) + 2.0f, 4.0f, -2.0f, 1.0f};
+    }
+    pinned[0] = 1u;
+    pinned[40] = 1u;
+    pin_pos[0] = {10.0f, 1.0f, 2.0f, 1.0f};
+    pin_pos[40] = {-10.0f, 1.0f, 2.0f, 1.0f};
+    rope.CommitSimStep(s0);
+    Check(rope.IsHoldTick(), "tug rope schedules hold tick after sim step");
+    rope.ConsumeHoldTick();
+    Check(!rope.IsHoldTick(), "tug rope consumes hold tick cleanly");
+    rope.CommitSimStep(s1);
+    const auto mid = rope.ComputeMidpointPositions(pinned, pin_pos);
+    Check(std::fabs(mid[0][0] - 10.0f) <= 1e-6f && std::fabs(mid[40][0] + 10.0f) <= 1e-6f &&
+              std::fabs(mid[20][0] - 21.0f) <= 1e-6f && std::fabs(mid[20][1] - 2.0f) <= 1e-6f &&
+              std::fabs(mid[20][2] + 1.0f) <= 1e-6f,
+          "tug rope midpoint averages free nodes and pins endpoints to live hand positions");
+
+    const float fov0 = 0.78539816f;
+    const auto fov1 = doax2::PaceTugFallFovStep(fov0, fov0 - doax2::kTugFallFovStep30);
+    Check(fov1 && std::fabs((*fov1 - fov0) + doax2::kTugFallFovStep30 * 0.5f) <= 1e-7f,
+          "tug fall FOV zoom step halved");
+    Check(!doax2::PaceTugFallFovStep(fov0, 0.5f).has_value(),
+          "tug fall FOV jump reset untouched");
+
+    Check(doax2::TugDoubleDurationU16(0u) == 0u && doax2::TugDoubleDurationU16(15u) == 30u &&
+              doax2::TugDoubleDurationU16(0x6000u) == 0x7FFFu,
+          "tug u16 duration doubling clamps safely");
+
+    float v_free = 1.0f;
+    for (int i = 0; i < 2; ++i) {
+      const auto pv = doax2::PaceTugFloatVelocityDamp(v_free, v_free * 0.8f);
+      Check(pv.has_value(), "tug float free decay step valid");
+      v_free = *pv;
+    }
+    Check(std::fabs(v_free - 0.8f) <= 1e-6f,
+          "two 60-Hz tug float velocity damp steps match one 0.8f 30-Hz step");
+    float v_forced = 0.5f;
+    const float forcing = 0.3f;
+    for (int i = 0; i < 2; ++i) {
+      const float raw_after = (v_forced + forcing) * 0.8f;
+      const auto pv = doax2::PaceTugFloatVelocityDamp(v_forced, raw_after);
+      Check(pv.has_value(), "tug float forced damp step valid");
+      v_forced = *pv;
+    }
+    Check(std::fabs(v_forced - (0.5f + forcing) * 0.8f) <= 1e-5f,
+          "two 60-Hz tug float forced steps match one 30-Hz step exactly");
+
+    doax2::TugSplashHistory60 splash;
+    std::array<float, doax2::kTugSplashSlotCount> prev_y{};
+    prev_y.fill(0.5f);
+    prev_y[0] = 0.015f;
+    auto prep0 = splash.Prepare(prev_y, 0.0f);
+    Check(std::fabs(prep0[0] - 0.015f) <= 1e-6f, "tug splash first tick uses guest prev_y");
+    splash.Commit();
+    prev_y[0] = 0.007f;
+    auto prep1 = splash.Prepare(prev_y, 0.0f);
+    Check(std::fabs(prep1[0] - 0.015f) <= 1e-6f,
+          "tug splash substitutes 2-tick-old y while descending above water");
+    Check(splash.ResolveUntouched(0u, 0.015f).has_value() &&
+              std::fabs(*splash.ResolveUntouched(0u, 0.015f) - 0.007f) <= 1e-6f,
+          "tug splash restores untouched slot if skipped");
+    splash.Commit();
+    prev_y[0] = -0.001f;
+    auto prep2 = splash.Prepare(prev_y, 0.0f);
+    Check(std::fabs(prep2[0] + 0.001f) <= 1e-6f,
+          "tug splash never substitutes once below water preventing double splash");
+
+    doax2::TugStepHold60 card_hold{false};
+    uint32_t card_frames = 0u;
+    int card_ticks = 0;
+    while (card_ticks < 700) {
+      card_hold.Begin(card_frames);
+      ++card_frames;
+      ++card_ticks;
+      const bool dismissed = (card_frames >= 300u);
+      if (const auto post = card_hold.End(card_frames)) {
+        card_frames = *post;
+      }
+      if (dismissed) {
+        break;
+      }
+    }
+    Check(card_ticks == 599,
+          "tug controls card 300-frame auto-dismiss spans 599 60-Hz ticks");
+
+    for (int32_t duration : {35, 90}) {
+      doax2::TugBannerPairedHold60 banner;
+      int32_t elapsed = 0;
+      int32_t rem = duration;
+      int visible_ticks = 0;
+      int32_t prev_drawn_elapsed = -1;
+      while (rem > 0 && visible_ticks < 300) {
+        if (const auto pre = banner.Begin(elapsed, rem)) {
+          rem = int32_t(*pre);
+        }
+        ++elapsed;
+        --rem;
+        Check(elapsed >= prev_drawn_elapsed,
+              "tug banner elapsed stays monotonic during 60-Hz hold frames");
+        prev_drawn_elapsed = elapsed;
+        ++visible_ticks;
+        const auto act = banner.End(uint32_t(rem));
+        if (act.store_remaining) {
+          rem = int32_t(*act.store_remaining);
+        }
+        if (act.store_elapsed) {
+          elapsed = *act.store_elapsed;
+        }
+      }
+      Check(visible_ticks == duration * 2 && elapsed == duration && rem == 0,
+            "tug banner paired hold doubles duration while preserving elapsed/remaining lockstep");
+    }
+
+    doax2::TugWaterWipePacer60 wipe;
+    uint32_t wipe_rem = 30u;
+    uint32_t wipe_total = 30u;
+    uint32_t wipe_sprite = 0u;
+    int captures = 0;
+    int wipe_ticks = 0;
+    int sprite_advances = 0;
+    while (wipe_rem > 0u && wipe_ticks < 200) {
+      const bool paused = (wipe_ticks == 0 || wipe_ticks == 1);
+      if (const auto d = wipe.Begin(wipe_rem, wipe_total, wipe_sprite, paused)) {
+        wipe_rem = *d;
+        wipe_total = *d;
+      }
+      if (!paused && wipe_rem == wipe_total) {
+        ++captures;
+      }
+      const uint32_t prev_sprite = wipe_sprite;
+      if (!paused) {
+        --wipe_rem;
+        wipe_sprite = (wipe_sprite + 1u) % 15u;
+      }
+      if (const auto restore = wipe.End(wipe_rem, wipe_sprite)) {
+        wipe_sprite = *restore;
+      }
+      if (!paused && wipe_sprite != prev_sprite) {
+        ++sprite_advances;
+      }
+      ++wipe_ticks;
+    }
+    Check(captures == 1 && wipe_ticks == 62 && wipe_total == 60u && sprite_advances == 30,
+          "tug water wipe doubles smooth 60-Hz sweep, captures once, survives pause, and paces sprite sheet");
   }
   return 0;
 }
