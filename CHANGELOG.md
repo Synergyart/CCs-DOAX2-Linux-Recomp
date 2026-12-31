@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.0.7
+
+60 FPS gameplay, physics, camera, banner, and timer parity fixes for Butt Battle, Pool Hopping, Beach Flags, and Water Slide.
+
+### Butt Battle 60 FPS Parity
+
+- **Gameplay, controls, AI, and float physics parity (`src/doax2_native60_buttbattle.h`, `src/doax2_60fps.cpp`)**:
+  - Replaced the legacy 12-offset timer loop in `sub_8269A070` with `ButtPhaseTimerHold60` and added focused hooks (`sub_8269D6D0`, `sub_8269B9C8`, `sub_8269E7F0`, `sub_8269E930`, `sub_8269B7B0`, `sub_82699EF0`, `sub_8269F5C8`) covering phase timers, single-fire transitions, and payout wait countdowns (`0x8341F984`).
+  - Restored the 16-tick directional/attack pre-input buffer (`ButtInputBuffer16`) with CPU slot-0 priority, half-step yaw rotation (`ButtPaceYawStep`), and frame-1 CPU reaction suppression (`ButtAiReactionEdge60`) so 1P attacks, side steps, and AI reactions match 30 FPS.
+  - Stabilized pool float buoyancy and knockback with 30 Hz physics stepping, 60 Hz midpoint interpolation, and conserved `vy` impulses (`ButtFloatMidpointState60`).
+- **Camera, banners, HUD fades, and transitions (`src/doax2_60fps.cpp`)**:
+  - Extended shared camera smoothing, skeletal cross-fades (`sub_82513930`), and Poolside hooks (`sub_8250DCF0`, `sub_8250D5F8`, `sub_825EEF00`, `sub_824DABF0`, `sub_824FF258`, `sub_824F3740`, `sub_824F3890`, `sub_824F40D0`, `sub_826B2890`) to Butt Battle, restoring Controls card, `READY`/`GO!!`/`WINNER` banners, round-transition water-wall wipes, HUD fade max (`20 -> 40`), and State 5 exit fade pacing.
+
+### Pool Hopping 60 FPS Parity
+
+- **Jump timing, pad physics, and AI parity (`src/doax2_native60_poolhopping.h`, `src/doax2_60fps.cpp`)**:
+  - Replaced the blanket 5120-word `sub_82695940` hook and `Native60MarkMinigameUpdate` throttle with 17 surgical hooks (`sub_82695940`, `sub_826966F0`, `sub_82696D18`, `sub_826973B8`, `sub_82696C08`, `sub_826932E8`, `sub_826979B8`, `sub_826945A0`, `sub_826948A0`, `sub_82698838`, `sub_82698900`, `sub_826984E0`, `sub_82699578`, `sub_82699698`, `sub_8242E268`, `sub_826992D0`, `sub_826E36E8`).
+  - Restored exact short-hop vs long-hop hold thresholds (`4 -> 8` ticks, `133.3 ms`), the 2-tick pre-input buffer window, `{2, 1, 0}` rhythm bonus pacing, centered float snap scaling (`PoolScaleSnapInit`), and exact `0.25 * g` jump gravity (`sub_82699698`).
+  - Added lane-0/lane-1 114-slot floating pad pacing (`PoolPadPacer60`), ripple deduplication, `sqrt(ratio)` idle bobbing decay, CPU pad trigger deduplication (`ctx.lr == 0x82697BC8`), and doubled pad blend durations (`5 -> 10`, `2 -> 4`).
+- **Camera, banners, inline text, and Z$ tally (`src/doax2_60fps.cpp`)**:
+  - Extended shared camera smoothing, skeletal cross-fades, and Poolside banner/fade/Controls card pacing to Pool Hopping, doubled inline text close duration (`sub_824C4450`, `15 -> 30`), and paced the rolling Z$ payout tally (`sub_826E36E8`).
+
+### Beach Flags 60 FPS Parity
+
+- **Sprint gauge, CPU parity, flag animation, and pacing (`src/doax2_native60_flags.h`, `src/doax2_60fps.cpp`)**:
+  - Removed the `Native60MarkMinigameUpdate` 30 Hz fiber throttle in `sub_826ACB20` so Beach Flags runs natively at 60 Hz across all states.
+  - Added pause-guarded state clock and banner timer pacing (`sub_826AC790`), per-runner CPU timer holding (`sub_826AE108`), unified power-gauge pacing (`sub_826AFAE0`, restoring `doax2_native60_flags_cpu_strength` default from `0.85` to `1.0`), and `FlagsKeyframeEvalPlan` (`sub_826ACB20`) to eliminate planted-flag keyframe jitter.
+  - Added State 6 Z$ payout roller cadence (`sub_826AB1B8`) and wait countdown pacing (`sub_826AB488`), tuned root-motion smoother thresholds (`sub_82510218`), paced footstep cooldowns (`sub_8250E260`), and wired Beach Flags into shared camera, skeletal cross-fade, Controls card, and `READY`/`GO!!`/`FALSE START`/`YOU LOSE`/`WINNER` banner hooks.
+
+### Water Slide 60 FPS Parity
+
+- **Slide physics, phase pacing, and smooth interpolation (`src/doax2_native60_waterslide.h`, `src/doax2_60fps.cpp`)**:
+  - Removed the legacy 73 KB midpoint smoother and odd-frame skip hacks and wired Water Slide into shared Poolside, camera, and skeletal cross-fade hooks, restoring Controls card auto-advance, `READY`/`GO!!`/`OUT OF COURSE`/`FINISHED` banners, crossfades, and Phase 7 Z$ payout rollup pacing (`sub_826E36E8`, `sub_826A7C70`).
+  - Run Phases 1, 2, 4, and 7 natively at 60 Hz (`sub_826A4800`, `sub_826A4CF0`, `sub_826A75A8`, `sub_826A3550`, `sub_826A39D8`, `sub_826A69A8`, `sub_826A7C70`) with 30 Hz timer pacing, one-shot event guards, halved Phase 4 tumble spin with re-sync, and exact 2D lean lerp scaling.
+  - Run Phase 3 active sliding (`sub_826A4E00`) at exact 30 Hz simulation with directional pad edge latching and monotonic render-only interpolation across 35 pose/camera floats using shortest-arc Euler wrapping, basis renormalization, and discontinuity guards.
+- **VFX, water reflections, audio, and Camera Mode 14 (`src/doax2_60fps.cpp`)**:
+  - Restored 30 Hz splash spray spawn density with 60 Hz particle integration (`sub_825F83D0`), halved wrapped chute UV scroll and paced caustics (`sub_825F4BD8`), skipped odd-frame lake water ripple steps (`sub_8262B080`), paced audio cooldowns and doubled fade durations (`sub_826AA728`, `sub_82668EB0`), and held Camera Mode 14 cut blend timers (`sub_82431348`).
+
+### Testing & Verification
+
+- Expanded `tests/native60_phase_test.cpp` with comprehensive host unit tests covering all Butt Battle, Pool Hopping, Beach Flags, and Water Slide 60 FPS helpers (`9/9` CTests passing under `es_AR.UTF-8`).
+- Live-verified 60 FPS vs 30 FPS wall-clock parity and 30 FPS regression checks across all four minigames on Vulkan (Native) with locked 60.0 FPS FIFO pacing.
+
 ## 1.0.5
 
 Tug-of-War 60 FPS parity fixes and Save Editor Vacation & Minigames scheduling controls.
