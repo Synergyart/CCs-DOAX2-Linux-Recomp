@@ -136,8 +136,8 @@ REXCVAR_DEFINE_BOOL(doax2_native60_script_fibers_30hz, false, "DOAX2",
 
 REXCVAR_DEFINE_DOUBLE(doax2_native60_menu_transition_scale, 2.0, "DOAX2",
                       "60 FPS: menu/UI transition durations are multiplied by this (2 = original timing)");
-REXCVAR_DEFINE_DOUBLE(doax2_native60_menu_window_scale, 3.0, "DOAX2",
-                      "60 FPS: menu window pop in/out durations are multiplied by this (2 = original timing)");
+REXCVAR_DEFINE_DOUBLE(doax2_native60_menu_window_scale, 4.0, "DOAX2",
+                      "60 FPS: menu window pop in/out durations are multiplied by this (4 = original timing)");
 REXCVAR_DEFINE_DOUBLE(doax2_native60_menu_repeat_scale, 2.0, "DOAX2",
                       "60 FPS: held-direction menu auto-repeat delay/interval are multiplied by this (2 = original speed)");
 REXCVAR_DEFINE_INT32(doax2_shadow_quality, 3, "DOAX2",
@@ -2439,7 +2439,7 @@ REX_HOOK_RAW(sub_824C41A0) {
 // +178 duration = 8 frames). Double them right after the start.
 inline double Native60WindowScale() {
   const double k = REXCVAR_GET(doax2_native60_menu_window_scale);
-  return k >= 1.0 && k <= 8.0 ? k : 2.0;
+  return k >= 1.0 && k <= 8.0 ? k : 4.0;
 }
 inline void Native60DoubleInlineTransition(uint8_t* base, uint32_t transition) {
   if (float(REXCVAR_GET(doax2_native60_tick_scale)) != 0.5f) return;
@@ -2616,6 +2616,7 @@ DOAX2_NATIVE60_MENU_REPEAT(sub_8258ED90)
 DOAX2_NATIVE60_MENU_REPEAT(sub_8258EE40)
 DOAX2_NATIVE60_MENU_REPEAT(sub_8258EEF0)
 DOAX2_NATIVE60_MENU_REPEAT(sub_8258EFA0)
+#undef DOAX2_NATIVE60_MENU_REPEAT
 // Menu item bounce: 824C6F58(window, transition, item, dt f1) steps a spring
 // per item in the tables 83C0E828 (acc, vel, pos, target):
 // acc = k1*(target - pos) - k2*vel; vel += acc*dt; pos += vel*dt, with a
@@ -4914,8 +4915,8 @@ inline void Capture(uint8_t* base, uint32_t samples) {
     if (session >= 8) return;
     ++session;
     std::error_code log_ec;
-    std::filesystem::create_directories("logs", log_ec);
-    const std::string stem = fmt::format("logs/slide_audio_{}", session);
+    std::filesystem::create_directories("out/game/logs", log_ec);
+    const std::string stem = fmt::format("out/game/logs/slide_audio_{}", session);
     wav = std::fopen((stem + ".wav").c_str(), "wb");
     frames = std::fopen((stem + ".frames").c_str(), "wb");
     if (!wav || !frames) {
@@ -5070,6 +5071,7 @@ DOAX2_NATIVE60_RARE_AUDIO(sub_82756958)
 DOAX2_NATIVE60_RARE_AUDIO(sub_827569E0)
 DOAX2_NATIVE60_RARE_AUDIO(sub_82756A48)
 DOAX2_NATIVE60_RARE_AUDIO(sub_82756D88)
+#undef DOAX2_NATIVE60_RARE_AUDIO
 // Boot title voice ("Dead or Alive Xtreme 2") played twice after skipping
 // the boot movies: log every sound request for 25 s after a movie starts or
 // is skipped (experimental logging).
@@ -5164,6 +5166,7 @@ DOAX2_NATIVE60_POS_PROBE(sub_826A9F28)
 DOAX2_NATIVE60_POS_PROBE(sub_826A9FE8)
 DOAX2_NATIVE60_POS_PROBE(sub_826AA2C0)
 DOAX2_NATIVE60_POS_PROBE(sub_826AA650)
+#undef DOAX2_NATIVE60_POS_PROBE
 
 namespace native60_flags {
 static std::array<doax2::FlagsCpuTimerHold60, 2> cpu_timer_holds{};
@@ -7055,6 +7058,7 @@ DOAX2_NATIVE60_BISECT_HOOK(sub_8263D340, 4)
 DOAX2_NATIVE60_BISECT_HOOK(sub_82638CE0, 4)
 DOAX2_NATIVE60_BISECT_HOOK(sub_826328D8, 4)
 DOAX2_NATIVE60_BISECT_HOOK(sub_82513158, 5)
+#undef DOAX2_NATIVE60_BISECT_HOOK
 
 REX_EXTERN(__imp__sub_8269A070);
 REX_HOOK_RAW(sub_8269A070) {

@@ -18,6 +18,7 @@ Previously, all launcher code lived in a single 2,848-line file with ~35 global 
    - `doax2_public_launcher` (GTK3 desktop binary)
    - `doax2_launcher_core_test` (host CTest exercising INI round-trip under `LC_NUMERIC=es_AR.UTF-8`, legacy `renderer=1` migration, strict FIFO launch flags, non-reaping process probing, backup traversal, and `SaveDocument` repair/atomic-save at their real interfaces).
 4. Keep every file under `src/launcher/` well below 1,000 lines, eliminate shared mutable state bags (`app_state.h`), and encapsulate Input and Save Editor interactions inside `InputController` and `SaveEditor`.
+   - *Status note (v1.0.8)*: `src/launcher/save_editor_ui.cpp` grew past 1,000 lines (currently 1,551 lines) when the `VACATION` tab was added; all non-GUI vacation and minigame save logic remains isolated inside `doax2_launcher_core` (`src/launcher/save_core.{h,cpp}`).
 5. Keep the launcher completely offline (no network client, no Windows `-win64.zip` updater page) with 5 main menu screens (`SETTINGS`, `PHOTO SETTINGS`, `GRAPHICS SETTINGS`, `INPUT`, `SAVE EDITOR`).
 
 ## Consequences

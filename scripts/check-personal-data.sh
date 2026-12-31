@@ -32,6 +32,7 @@ PATTERNS=(
     '/home/[A-Za-z0-9._-]+/'
     '[A-Za-z]:[/\\]Users[/\\]'
     'comfyui\.local'
+    '-----BEGIN ''[A-Z0-9 ]*PRIVATE KEY-----'
 )
 
 if [[ -n "${HOME:-}" && "${#HOME}" -ge 4 ]]; then
@@ -74,8 +75,7 @@ else
         ! -path '*/.git/*' \
         ! -path '*/sdk/rexglue-sdk/thirdparty/*' \
         ! -path '*/sdk/rexglue-sdk/out/*' \
-        ! -path '*/out/*' \
-        ! -path '*/Backups/*' \
+        ! -path '*/out/build/*' \
         -print0)
 fi
 
@@ -86,7 +86,7 @@ if [[ "$TARGET_DIR" == "$PROJECT_ROOT" ]] && git -C "$PROJECT_ROOT" rev-parse --
         [[ -z "$staged" ]] && continue
         if [[ "$staged" == game/* && "$staged" != "game/README.md" ]]; then
             PROBLEMS+=("staged forbidden path: $staged")
-        elif [[ "$staged" =~ ^(generated|out|userdata|Backups|save-backup|photos)/ || "$staged" == "config/launcher.ini" ]]; then
+        elif [[ "$staged" =~ ^(generated|out|userdata|Backups|save-backup|photos)/ || "$staged" == "config/launcher.ini" || "$staged" == "CCs-DOAX2-Linux-Recomp-Launcher" || "$staged" == */CCs-DOAX2-Linux-Recomp-Launcher || "$staged" == *.map || "$staged" == "CMakeUserPresets.json" || "$staged" == */CMakeUserPresets.json ]]; then
             PROBLEMS+=("staged forbidden path: $staged")
         fi
     done < <(git -C "$PROJECT_ROOT" diff --cached --name-only)
@@ -115,7 +115,7 @@ for rel in "${FILES[@]}"; do
     esac
 
     if grep -Iq . "$full" 2>/dev/null; then
-        MATCH="$(sed -E "s#$ALLOWED_PUBLIC_REGEX#PUBLIC_REF#g" "$full" | grep -Ein -m 1 "$COMBINED_REGEX" || true)"
+        MATCH="$(sed -E "s#$ALLOWED_PUBLIC_REGEX#PUBLIC_REF#g" "$full" | grep -Ein -m 1 -- "$COMBINED_REGEX" || true)"
         if [[ -n "$MATCH" ]]; then
             PROBLEMS+=("$rel:$MATCH")
         fi

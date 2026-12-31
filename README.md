@@ -52,8 +52,9 @@ cd CCs-DOAX2-Linux-Recomp
 
 `install.sh` checks required Linux build dependencies and runs SDK setup, ISO
 extraction, code generation, configuration, compilation, host tests, and the
-launcher automatically. If `game/default.xex` is already extracted, run
-`./install.sh` without an ISO argument (see `./install.sh --help` for options).
+launcher automatically. If `game/default.xex` (or `extracted game files here/default.xex`)
+is already extracted, run `./install.sh` without an ISO argument (see
+`./install.sh --help` for options).
 
 ### Manual step-by-step install
 
@@ -75,8 +76,8 @@ ctest --test-dir out/game --output-on-failure
    modifying the source image.
 2. Run `./CCs-DOAX2-Linux-Recomp-Launcher`, choose 30 or 60 FPS, and press
    **PLAY**. The main screen provides five configuration screens:
-   - **SETTINGS**: Continuous Music Playback, Winnings Multiplier (experimental),
-     FPS overlay, diagnostic logging, and the logs folder.
+   - **SETTINGS**: Continuous Music Playback, Winnings Multiplier, FPS overlay,
+     diagnostic logging, and the logs folder.
    - **PHOTO SETTINGS**: Save Photos to PC (full-resolution PNGs in `photos/`),
      Photo FXAA, and 1.5x Supersampled Photos.
    - **GRAPHICS SETTINGS**: Resolution, fullscreen, resolution scale, renderer,
@@ -92,8 +93,10 @@ opens, it backs up `userdata/` to `save-backup/`, replacing the previous backup.
 ### Save editor
 
 **Save Editor** opens the save the recomp uses (or another `ups.dat` via
-**Choose File...**). It edits each girl's money and inventory, collections, and
-total play time. Nothing is written until you press **Save**, and
+**Choose File...**). It edits each girl's money and inventory, collections,
+total play time, and the **VACATION** tab (per-girl minigame tickets and
+Unlock All Tickets, vacation day 1-14 and time of day, and 8-preset Force
+Minigame Available). Nothing is written until you press **Save**, and
 **Backup Save...** copies your saves to a folder you choose. **Information**
 explains every control. The file format (derived from reverse engineering the
 classic 2012 DOAX2 save editor format) is documented in
@@ -180,7 +183,7 @@ guest sockets locally.
 
 | Path | Contents |
 |---|---|
-| `src/` | Game runtime (`main.cpp`, `doax2_app.h`, `doax2_60fps.cpp`, `doax2_d3d_trace.cpp`, extracted subsystems for photos, money, music bridge, FMV skip, gimbal fix, census, and paths) |
+| `src/` | Game runtime (`main.cpp`, `doax2_app.h`, `doax2_60fps.cpp`, `doax2_native60_*.h` timing/minigame headers, `doax2_d3d_trace.cpp`, extracted subsystems for photos, money, music bridge, FMV skip, gimbal fix, census, and paths) |
 | `src/launcher/` | Modular native Linux launcher: GUI-free `doax2_launcher_core` static library and GTK3/Cairo/SDL3 `doax2_public_launcher` |
 | `resources/launcher/` | Launcher art (`background.jpg`, `logo.png`, `icon.png`, controller and photo examples) embedded at build time |
 | `resources/readme/` | Game logo shown at the top of this page |

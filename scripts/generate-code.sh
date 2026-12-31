@@ -35,7 +35,7 @@ fi
 CANONICAL_XEX="$PROJECT_ROOT/game/default.xex"
 if [[ ! -e "$CANONICAL_XEX" ]]; then
     mkdir -p "$PROJECT_ROOT/game"
-    ln -s "$XEX_PATH" "$CANONICAL_XEX"
+    ln -sfn "$XEX_PATH" "$CANONICAL_XEX"
 fi
 
 cd "$PROJECT_ROOT"

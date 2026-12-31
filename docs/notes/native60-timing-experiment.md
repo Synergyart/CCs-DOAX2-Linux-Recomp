@@ -1,5 +1,12 @@
 # Native 60 Hz timing experiment (2026-09-29)
 
+> **Historical archive notice:** This is an archived Windows/D3D12 development
+> investigation log from the original native 60 Hz bring-up (referencing retired
+> `.exe`/`.dll`/`.ps1` tooling, superseded defaults, and intermediate hypotheses).
+> It is superseded by the current Linux v1.0.8 Vulkan implementation documented
+> in [ARCHITECTURE.md](../../ARCHITECTURE.md) and [CHANGELOG.md](../../CHANGELOG.md).
+> See [docs/notes/README.md](README.md) for an index of historical vs current notes.
+
 This is an isolated investigation of **60 genuine guest loops and renders per
 second**, not the paused 30 Hz simulation / reconstructed-render path in
 `60fps-paused-checkpoint.md`. The stable installed `out/game/doax2.exe` and

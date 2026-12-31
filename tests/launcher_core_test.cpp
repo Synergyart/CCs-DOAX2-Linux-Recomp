@@ -44,6 +44,10 @@ std::vector<std::uint8_t> MakeSyntheticSave() {
   raw[9] = 'C';
   raw[10] = 0;
   raw[11] = 'C';
+  raw[108] = static_cast<std::uint8_t>((50104u >> 24) & 0xFFu);
+  raw[109] = static_cast<std::uint8_t>((50104u >> 16) & 0xFFu);
+  raw[110] = static_cast<std::uint8_t>((50104u >> 8) & 0xFFu);
+  raw[111] = static_cast<std::uint8_t>(50104u & 0xFFu);
   for (int g = 0; g < kGirlCount; ++g) {
     for (int s = 0; s < kSlotCount; ++s) {
       const std::size_t off = SlotOffset(g, s);
@@ -310,6 +314,64 @@ int main() {
                "SaveDocument reload verification")) {
     cleanup();
     return 1;
+  }
+
+  {
+    const fs::path bad_path = tmp / "header_validate_ups.dat";
+    static constexpr std::size_t kFlagOffsets[5] = {87, 89, 93, 97, 101};
+    auto valid_ones = MakeSyntheticSave();
+    for (const std::size_t off : kFlagOffsets) {
+      valid_ones[off] = 1;
+    }
+    {
+      std::ofstream out(bad_path, std::ios::binary);
+      out.write(reinterpret_cast<const char*>(valid_ones.data()),
+                static_cast<std::streamsize>(valid_ones.size()));
+    }
+    SaveDocument ok_doc;
+    std::string val_err;
+    if (!Require(ok_doc.Load(bad_path, true, val_err) && ok_doc.IsOpen() && val_err.empty(),
+                 "SaveDocument::Load accepts valid header flags (1) and magic 50104")) {
+      cleanup();
+      return 1;
+    }
+
+    for (const std::size_t off : kFlagOffsets) {
+      auto bad_flag = MakeSyntheticSave();
+      bad_flag[off] = 2;
+      {
+        std::ofstream out(bad_path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bad_flag.data()),
+                  static_cast<std::streamsize>(bad_flag.size()));
+      }
+      SaveDocument bad_doc;
+      val_err.clear();
+      if (!Require(!bad_doc.Load(bad_path, true, val_err) && !bad_doc.IsOpen() && !val_err.empty(),
+                   "SaveDocument::Load rejects invalid header flag byte > 1")) {
+        cleanup();
+        return 1;
+      }
+    }
+
+    for (const std::uint32_t bad_magic : {0u, 50103u, 50105u}) {
+      auto bad_magic_raw = MakeSyntheticSave();
+      bad_magic_raw[108] = static_cast<std::uint8_t>((bad_magic >> 24) & 0xFFu);
+      bad_magic_raw[109] = static_cast<std::uint8_t>((bad_magic >> 16) & 0xFFu);
+      bad_magic_raw[110] = static_cast<std::uint8_t>((bad_magic >> 8) & 0xFFu);
+      bad_magic_raw[111] = static_cast<std::uint8_t>(bad_magic & 0xFFu);
+      {
+        std::ofstream out(bad_path, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(bad_magic_raw.data()),
+                  static_cast<std::streamsize>(bad_magic_raw.size()));
+      }
+      SaveDocument bad_doc;
+      val_err.clear();
+      if (!Require(!bad_doc.Load(bad_path, true, val_err) && !bad_doc.IsOpen() && !val_err.empty(),
+                   "SaveDocument::Load rejects header magic != 50104")) {
+        cleanup();
+        return 1;
+      }
+    }
   }
 
   for (int g = 0; g < kGirlCount; ++g) {

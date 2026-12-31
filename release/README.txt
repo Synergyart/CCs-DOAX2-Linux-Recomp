@@ -3,21 +3,23 @@ CC's DOAX2 Linux Recomp v1.0.8 - native Linux x86_64 port of Dead or Alive Xtrem
 This package does NOT include the game. You need your own copy of
 Dead or Alive Xtreme 2 for the Xbox 360 (retail disc, title ID 544307D2).
 
-1. Extract your Xbox 360 disc (for example with scripts/extract-iso.py) into
-   "extracted game files here" (or "game"), so that default.xex sits directly
-   inside it.
+1. Extract your Xbox 360 disc (for example with scripts/extract-iso.py from
+   the source repository) into "extracted game files here" (or "game"), so
+   that default.xex sits directly inside it.
 2. Run "./CCs-DOAX2-Linux-Recomp-Launcher", choose 30 FPS or 60 FPS, and press PLAY.
-   - SETTINGS: Continuous Music Playback, Winnings Multiplier
-     (experimental), FPS overlay, diagnostic logging, and the logs folder.
+   - SETTINGS: Continuous Music Playback, Winnings Multiplier, FPS overlay,
+     diagnostic logging, and the logs folder.
    - PHOTO SETTINGS: Save Photos to PC (full-resolution PNGs of your in-game
      photos in the "photos" folder), Photo FXAA, and 1.5x Supersampled Photos.
    - GRAPHICS SETTINGS: resolution, fullscreen, resolution scale, Vulkan
      (Native) or Vulkan (Emulated) renderer, GPU selector, MSAA mode,
      character shadows, FXAA, texture filtering, and Guest V-Sync.
    - INPUT: keyboard keys and player 1 controller buttons (SDL3).
-   - SAVE EDITOR: money, inventories, collections, and play time. Nothing
-     is written until you press SAVE; BACKUP SAVE... copies your saves to
-     a folder you choose and INFORMATION explains every button.
+   - SAVE EDITOR: money, inventories, collections, play time, and the
+     VACATION tab (vacation day/time, minigame tickets, and 8 Force Minigame
+     Available presets). Nothing is written until you press SAVE; BACKUP
+     SAVE... copies your saves to a folder you choose and INFORMATION
+     explains every button.
    Press ? next to an option for an explanation; changes are saved
    automatically in config/launcher.ini.
 3. Saves are stored in the "userdata" folder next to the launcher, and photos

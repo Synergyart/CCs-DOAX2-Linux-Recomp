@@ -4,8 +4,9 @@ Launcher and save editor lets a player configure frame rate, graphics, photo, an
 
 ## Sub-features
 
-- `launcher-core-ctest` passes `doax2_launcher_core` CTests under `LANG=es_AR.UTF-8` covering INI round-trip, legacy `renderer=1` migration, unknown key preservation, Vulkan GPU enumeration, strict FIFO launch command generation, non-reaping process probing, userdata backup traversal, and `ups.dat` load/repair/atomic-save behavior.
+- `launcher-core-ctest` passes `doax2_launcher_core` CTests under `LANG=es_AR.UTF-8` covering INI round-trip, legacy `renderer=1` migration, unknown key preservation, Vulkan GPU enumeration, strict FIFO launch command generation, non-reaping process probing, userdata backup traversal, `ups.dat` load/repair/atomic-save behavior, and Vacation & Minigames operations (minigame ticket bitmasks preserving swimsuit completion bits, active character ID validation, vacation day 1-14 and time-of-day updates, and all 8 `PrepareMinigame` presets with symmetric partner/opponent placement).
 - `launcher-main-gui` displays the GTK3 window with the Hitomi background, top-left DOAX2 Recomp logo, top-right version badge, `30 FPS` / `60 FPS` toggle, `PLAY` button, and 5 right-side menu buttons (`SETTINGS`, `PHOTO SETTINGS`, `GRAPHICS SETTINGS`, `INPUT`, `SAVE EDITOR`) with zero stderr warnings.
+- `save-editor-tabs` provides 4 top-level tabs inside `SAVE EDITOR`: `GIRLS` (money and 48-slot inventory editing with hidden-slot repair), `COLLECTIONS` (swimsuit, accessory, and item collection bitfields), `VACATION` (per-girl minigame tickets plus Unlock All Tickets, Vacation Day 1-14 and Time of Day, and 8-preset Force Minigame Available, with Day/Time and presets disabled until an active vacation exists and all changes staged until `SAVE`), and `GENERAL` (total play time and read-only profile metadata).
 - `launcher-non-destructive-open` opens and closes cleanly without mutating live `userdata/` or `config/launcher.ini`.
 
 ## How to get to it (user POV)

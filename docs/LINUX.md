@@ -60,7 +60,7 @@ and uses the Linux monotonic high-resolution VBlank timer.
   resolve buffers by base address (avoiding dirty-band reallocation thrashing),
   enables `vulkan_lazy_resolve_memory`, and resolves occlusion queries
   asynchronously across submissions.
-- **Render target paths**: The default host render target (`rtv`) path runs on
+- **Render target paths**: The default host render target (`fbo`) path runs on
   NVIDIA, AMD, and Intel. GPUs exposing `VK_EXT_fragment_shader_interlock` can
   also use `--render_target_path_vulkan=fsi`.
 

@@ -13,12 +13,57 @@ RUN_ID="$2"
 ACTION="$3"
 shift 3
 
-STATE_DIR="/tmp/doax2-verify-state-$RUN_ID"
-if [[ ! -f "$STATE_DIR/meta.env" ]]; then
+if [[ ! "$RUN_ID" =~ ^[A-Za-z0-9._-]+$ || "$RUN_ID" == "." || "$RUN_ID" == ".." ]]; then
+    echo "Invalid --run-id: $RUN_ID" >&2
+    exit 1
+fi
+
+EXPECTED_RUN_ID="$RUN_ID"
+EXPECTED_STATE_DIR="/tmp/doax2-verify-state-$RUN_ID"
+STATE_DIR="$EXPECTED_STATE_DIR"
+if [[ ! -d "$STATE_DIR" || -L "$STATE_DIR" || ! -O "$STATE_DIR" ]]; then
+    echo "Invalid or unowned state dir for RUN_ID=$RUN_ID ($STATE_DIR)" >&2
+    exit 1
+fi
+if [[ ! -f "$STATE_DIR/meta.env" || -L "$STATE_DIR/meta.env" || ! -O "$STATE_DIR/meta.env" ]]; then
     echo "Run state not found for RUN_ID=$RUN_ID ($STATE_DIR/meta.env)" >&2
     exit 1
 fi
-source "$STATE_DIR/meta.env"
+
+GAME_PID=""
+EVIDENCE_DIR=""
+PAD_FILE=""
+CAP_REQ=""
+LOG_FILE=""
+USER_ROOT=""
+while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    if [[ "$line" != *=* ]]; then
+        echo "Malformed line in $EXPECTED_STATE_DIR/meta.env" >&2
+        exit 1
+    fi
+    k="${line%%=*}"
+    v="${line#*=}"
+    case "$k" in
+        RUN_ID) RUN_ID="$v" ;;
+        GAME_PID) GAME_PID="$v" ;;
+        STATE_DIR) STATE_DIR="$v" ;;
+        EVIDENCE_DIR) EVIDENCE_DIR="$v" ;;
+        PAD_FILE) PAD_FILE="$v" ;;
+        CAP_REQ) CAP_REQ="$v" ;;
+        LOG_FILE) LOG_FILE="$v" ;;
+        USER_ROOT) USER_ROOT="$v" ;;
+        *)
+            echo "Unexpected key in $EXPECTED_STATE_DIR/meta.env: $k" >&2
+            exit 1
+            ;;
+    esac
+done < "$EXPECTED_STATE_DIR/meta.env"
+
+if [[ "$RUN_ID" != "$EXPECTED_RUN_ID" || "$STATE_DIR" != "$EXPECTED_STATE_DIR" || ! "$GAME_PID" =~ ^[0-9]+$ || -z "$EVIDENCE_DIR" || -z "$PAD_FILE" || -z "$CAP_REQ" || -z "$LOG_FILE" || -z "$USER_ROOT" ]]; then
+    echo "Incomplete or invalid run state in $EXPECTED_STATE_DIR/meta.env" >&2
+    exit 1
+fi
 
 write_pad() {
     local mask="$1"

@@ -43,6 +43,8 @@ CHAR_TO_GIRL = (
     7, 5, 0, 0, 0,
 )
 
+GIRL_TO_CHAR = (1, 5, 7, 12, 13, 21, 15, 20, 10)
+
 GIRL_NAMES = (
     "Tina",
     "Kasumi",
@@ -129,6 +131,8 @@ def read_vacation_state(buf):
     if active_char in (254, 255) or active_char >= len(CHAR_TO_GIRL):
         raise ValueError(f"No valid active vacation girl in ups.dat (char_id={active_char})")
     player = CHAR_TO_GIRL[active_char]
+    if player < 0 or player >= GIRL_COUNT or GIRL_TO_CHAR[player] != active_char:
+        raise ValueError(f"No valid active vacation girl in ups.dat (char_id={active_char})")
     return time_slot, player
 
 
@@ -153,10 +157,14 @@ def set_symmetric_partner(buf, girl_a, girl_b):
         buf[PARTNER_OFFSET + girl_b * GIRL_STRIDE] = girl_a
 
 
+def unlock_girl_tickets(buf, girl):
+    off = TICKETS_OFFSET + girl * GIRL_STRIDE
+    buf[off] = (buf[off] & ~TICKET_ALL_MASK) | ((buf[off] | TICKET_ALL_MASK) & TICKET_ALL_MASK)
+
+
 def unlock_all_tickets(buf):
     for g in range(GIRL_COUNT):
-        off = TICKETS_OFFSET + g * GIRL_STRIDE
-        buf[off] = (buf[off] & ~TICKET_ALL_MASK) | ((buf[off] | TICKET_ALL_MASK) & TICKET_ALL_MASK)
+        unlock_girl_tickets(buf, g)
 
 
 def set_time_slot(buf, day, tod):
@@ -192,9 +200,8 @@ def apply_preset(buf, preset):
     cur_tod = time_slot % 4
     safe_day = min(max(cur_day, 2), 13)
 
-    unlock_all_tickets(buf)
-
     if preset == "unlock_tickets":
+        unlock_all_tickets(buf)
         partner = read_partner(buf, player)
         tickets = buf[TICKETS_OFFSET + player * GIRL_STRIDE]
         partner_label = GIRL_NAMES[partner] if partner != NO_GIRL else "none"
@@ -204,10 +211,21 @@ def apply_preset(buf, preset):
             f"partner={partner_label} opponents=unchanged tickets=0x{tickets:02X}"
         )
 
+    unlock_girl_tickets(buf, player)
+
     partner = read_partner(buf, player)
     if preset == "volleyball":
         if partner == NO_GIRL:
-            partner = next(g for g in range(GIRL_COUNT) if g != player)
+            partner = next(
+                (
+                    g
+                    for g in range(GIRL_COUNT)
+                    if g != player and buf[LOCATION_OFFSET + g * GIRL_STRIDE] != 0
+                ),
+                None,
+            )
+            if partner is None:
+                partner = next(g for g in range(GIRL_COUNT) if g != player)
         set_symmetric_partner(buf, player, partner)
     else:
         set_symmetric_partner(buf, player, partner)

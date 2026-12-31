@@ -17,8 +17,7 @@ def main() -> None:
     parser.add_argument(
         "--image",
         type=Path,
-        default=Path(__file__).resolve().parent.parent
-        / "archive" / "graphics-debug-2026-09-07" / "timing-analysis" / "default-image.bin",
+        default=Path(__file__).resolve().parent.parent / "logs" / "default-image.bin",
     )
     args = parser.parse_args()
     image = args.image.read_bytes()

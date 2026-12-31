@@ -281,6 +281,24 @@ bool SaveDocument::Load(const std::filesystem::path& path, bool is_recomp, std::
             " bytes, expected 51,200). Open the ups.dat extracted from the CON, not the CON itself.";
     return false;
   }
+  static constexpr std::size_t kValidatorFlagOffsets[5] = {87, 89, 93, 97, 101};
+  for (const std::size_t off : kValidatorFlagOffsets) {
+    if (bytes[off] > 1) {
+      error = "That file is not a valid DOAX2 ups.dat (invalid header flag at offset " +
+              std::to_string(off) + ").";
+      return false;
+    }
+  }
+  const std::uint32_t header_magic =
+      (static_cast<std::uint32_t>(bytes[108]) << 24) |
+      (static_cast<std::uint32_t>(bytes[109]) << 16) |
+      (static_cast<std::uint32_t>(bytes[110]) << 8) |
+      static_cast<std::uint32_t>(bytes[111]);
+  if (header_magic != 50104u) {
+    error = "That file is not a valid DOAX2 ups.dat (header value at offset 108 is " +
+            std::to_string(header_magic) + ", expected 50104).";
+    return false;
+  }
   file = path;
   recomp_save = is_recomp;
   original = bytes;

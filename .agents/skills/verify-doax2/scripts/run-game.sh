@@ -32,7 +32,7 @@ while [[ $# -gt 0 ]]; do
         --locale) RUN_LOCALE="$2"; shift 2 ;;
         --timeout) WAIT_TIMEOUT="$2"; shift 2 ;;
         -h|--help)
-            echo "Usage: $0 [--run-id <id>] [--gpu <sel>] [--scale <1-4>] [--width <w>] [--height <h>] [--fullscreen <true|false>] [--fps <30|60>] [--hires-photos <true|false>] [--seed-userdata <empty|path>] [--prepare-minigame <preset>] [--locale <loc>]"
+            echo "Usage: $0 [--run-id <id>] [--gpu <sel>] [--scale <1-4>] [--width <w>] [--height <h>] [--fullscreen <true|false>] [--fps <30|60>] [--hires-photos <true|false>] [--seed-userdata <empty|path>] [--prepare-minigame <preset>] [--locale <loc>] [--timeout <sec>]"
             exit 0
             ;;
         *)
@@ -41,6 +41,11 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+if [[ ! "$RUN_ID" =~ ^[A-Za-z0-9._-]+$ || "$RUN_ID" == "." || "$RUN_ID" == ".." ]]; then
+    echo "Invalid --run-id: $RUN_ID" >&2
+    exit 1
+fi
 
 if [[ -n "$PREPARE_MINIGAME" && "$SEED_USERDATA" == "empty" ]]; then
     echo "--prepare-minigame requires --seed-userdata <path> (cannot use --seed-userdata empty)" >&2
@@ -55,8 +60,11 @@ CAP_REQ="$STATE_DIR/cap_req.txt"
 LOG_FILE="$EVIDENCE_DIR/doax2.log"
 ERR_FILE="$EVIDENCE_DIR/doax2.stderr"
 
-mkdir -p "$STATE_DIR" "$EVIDENCE_DIR"
-rm -rf "$USER_ROOT"
+if ! mkdir -m 0700 "$STATE_DIR" 2>/dev/null; then
+    echo "Refusing to reuse existing or inaccessible state dir: $STATE_DIR" >&2
+    exit 1
+fi
+mkdir -p "$EVIDENCE_DIR"
 
 if [[ "$SEED_USERDATA" == "empty" ]]; then
     mkdir -p "$USER_ROOT"
@@ -66,6 +74,7 @@ else
         SEED_PATH="$REPO_ROOT/$SEED_PATH"
     fi
     if [[ ! -d "$SEED_PATH" ]]; then
+        rm -rf "$STATE_DIR"
         echo "Seed userdata directory not found: $SEED_PATH" >&2
         exit 1
     fi
@@ -98,6 +107,7 @@ for dir in "extracted game files here" "game"; do
 done
 
 if [[ -z "$GAME_ROOT" ]]; then
+    rm -rf "$STATE_DIR"
     echo "No default.xex found under game/ or extracted game files here/" >&2
     exit 1
 fi
@@ -176,7 +186,7 @@ env -u NVPRESENT_ENABLE_SMOOTH_MOTION \
 GAME_PID=$!
 
 echo "$GAME_PID" >> "$STATE_DIR/pids"
-printf 'RUN_ID=%q\nGAME_PID=%q\nSTATE_DIR=%q\nEVIDENCE_DIR=%q\nPAD_FILE=%q\nCAP_REQ=%q\nLOG_FILE=%q\nUSER_ROOT=%q\n' \
+printf 'RUN_ID=%s\nGAME_PID=%s\nSTATE_DIR=%s\nEVIDENCE_DIR=%s\nPAD_FILE=%s\nCAP_REQ=%s\nLOG_FILE=%s\nUSER_ROOT=%s\n' \
     "$RUN_ID" "$GAME_PID" "$STATE_DIR" "$EVIDENCE_DIR" "$PAD_FILE" "$CAP_REQ" "$LOG_FILE" "$USER_ROOT" \
     > "$STATE_DIR/meta.env"
 

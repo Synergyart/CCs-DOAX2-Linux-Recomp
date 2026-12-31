@@ -28,11 +28,20 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+if [[ ! "$RUN_ID" =~ ^[A-Za-z0-9._-]+$ || "$RUN_ID" == "." || "$RUN_ID" == ".." ]]; then
+    echo "Invalid --run-id: $RUN_ID" >&2
+    exit 1
+fi
+
 STATE_DIR="/tmp/doax2-verify-state-$RUN_ID"
 EVIDENCE_DIR="$REPO_ROOT/out/verify-evidence/$RUN_ID"
 LAUNCHER="$REPO_ROOT/CCs-DOAX2-Linux-Recomp-Launcher"
 
-mkdir -p "$STATE_DIR" "$EVIDENCE_DIR"
+if ! mkdir -m 0700 "$STATE_DIR" 2>/dev/null; then
+    echo "Refusing to reuse existing or inaccessible state dir: $STATE_DIR" >&2
+    exit 1
+fi
+mkdir -p "$EVIDENCE_DIR"
 
 hash_state() {
     local out="$1"

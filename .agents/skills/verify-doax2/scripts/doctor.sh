@@ -4,12 +4,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 RUN_ID=""
+HAS_RUN_ID=0
 WITH_TESTS=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --run-id)
             RUN_ID="$2"
+            HAS_RUN_ID=1
             shift 2
             ;;
         --with-tests)
@@ -26,6 +28,13 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+if [[ "$HAS_RUN_ID" -eq 1 ]]; then
+    if [[ ! "$RUN_ID" =~ ^[A-Za-z0-9._-]+$ || "$RUN_ID" == "." || "$RUN_ID" == ".." ]]; then
+        echo "Invalid --run-id: $RUN_ID" >&2
+        exit 1
+    fi
+fi
 
 FAIL=0
 EXPECTED_XEX_SHA256="c4a14853e1f7af951be34f380604113703638780b36d5e74e674fe7431992870"
@@ -113,9 +122,12 @@ if [[ -n "$RUN_ID" ]]; then
     STATE_DIR="/tmp/doax2-verify-state-$RUN_ID"
     EVIDENCE_DIR="$REPO_ROOT/out/verify-evidence/$RUN_ID"
     echo "RUN_ID: $RUN_ID"
-    if [[ -f "$STATE_DIR/pids" ]]; then
+    if [[ ! -d "$STATE_DIR" || -L "$STATE_DIR" || ! -O "$STATE_DIR" ]]; then
+        echo "STATE_INVALID: $STATE_DIR" >&2
+        FAIL=1
+    elif [[ -f "$STATE_DIR/pids" && ! -L "$STATE_DIR/pids" && -O "$STATE_DIR/pids" ]]; then
         while IFS= read -r pid; do
-            [[ -z "$pid" ]] && continue
+            [[ -z "$pid" || ! "$pid" =~ ^[0-9]+$ ]] && continue
             if kill -0 "$pid" 2>/dev/null; then
                 echo "PID_ALIVE: $pid"
             else

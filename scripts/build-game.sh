@@ -49,7 +49,9 @@ fi
 
 cmake --build "$BUILD_DIR" --target "${TARGETS[@]}" --parallel "$JOBS"
 
-if [[ -f "$BUILD_DIR/public/CCs-DOAX2-Linux-Recomp-Launcher" ]]; then
+BUILD_REL_NORM="${BUILD_REL#./}"
+BUILD_REL_NORM="${BUILD_REL_NORM%/}"
+if [[ "$BUILD_REL_NORM" == "out/game" && -f "$BUILD_DIR/public/CCs-DOAX2-Linux-Recomp-Launcher" ]]; then
     cp -a "$BUILD_DIR/public/CCs-DOAX2-Linux-Recomp-Launcher" "$PROJECT_ROOT/CCs-DOAX2-Linux-Recomp-Launcher"
 fi
 

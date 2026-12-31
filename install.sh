@@ -344,20 +344,28 @@ else
     print_step 6 7 "Skipping host tests (--skip-tests)"
 fi
 
-LAUNCHER_BIN="$PROJECT_ROOT/CCs-DOAX2-Linux-Recomp-Launcher"
+BUILD_REL_NORM="${BUILD_REL#./}"
+BUILD_REL_NORM="${BUILD_REL_NORM%/}"
+if [[ "$BUILD_REL_NORM" == "out/game" ]]; then
+    LAUNCHER_BIN="$PROJECT_ROOT/CCs-DOAX2-Linux-Recomp-Launcher"
+    LAUNCHER_HINT="./CCs-DOAX2-Linux-Recomp-Launcher"
+else
+    LAUNCHER_BIN="$BUILD_DIR/public/CCs-DOAX2-Linux-Recomp-Launcher"
+    LAUNCHER_HINT="./$BUILD_REL_NORM/public/CCs-DOAX2-Linux-Recomp-Launcher"
+fi
 if [[ ! -x "$LAUNCHER_BIN" ]]; then
     die "Launcher binary was not found or is not executable at $LAUNCHER_BIN"
 fi
 
 if [[ "$NO_LAUNCH" -eq 1 ]]; then
     print_step 7 7 "Installation complete (skipping launcher due to --no-launch)"
-    printf 'Run ./CCs-DOAX2-Linux-Recomp-Launcher to start the launcher.\n'
+    printf 'Run %s to start the launcher.\n' "$LAUNCHER_HINT"
     exit 0
 fi
 
 if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
     print_step 7 7 "Installation complete (no graphical display detected)"
-    printf 'Run ./CCs-DOAX2-Linux-Recomp-Launcher from a desktop session to start the launcher.\n'
+    printf 'Run %s from a desktop session to start the launcher.\n' "$LAUNCHER_HINT"
     exit 0
 fi
 

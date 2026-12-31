@@ -1,35 +1,40 @@
-"""Compare two animation memory sweeps (launcher modes "60 FPS + animation
-memory sweep" and "30 FPS reference + animation memory sweep").
+"""Compare two Niki Marina intro jet-rate scans produced with
+--doax2_native60_counter_scan=true --doax2_native60_anim_sweep=true.
 
-Each sweep file (out/game/logs/anim_sweep_<rate>_<n>.txt) has one line per
-changed float word: "ADDRESS v0 d1 d2" (value at snapshot 1, change to
-snapshot 2, change to snapshot 3). Take the three snapshots at the same
-real moments in both runs (automatic in the Niki Marina intro, or F9).
+Parses "DOAX2 native60 jet rate ADDRESS v0 d1 d2" lines from game logs
+(or plain 4-column "ADDRESS v0 d1 d2" files) and reports words that start
+and end near the same values in both runs but advance earlier at 60 FPS.
 
-Reports words that start and end at the same values in both runs but whose
-change happens earlier (or faster) at 60, i.e. values driven by an unpaced
-per-update counter or smoothing step.
-
-usage: python scripts/anim_sweep_compare.py anim_sweep_60_1.txt anim_sweep_30_1.txt
+usage: python3 scripts/anim_sweep_compare.py doax2_60.log doax2_30.log
 """
 import collections
 import os
+import re
 import sys
 
 LOGS = os.path.join(os.path.dirname(__file__), '..', 'out', 'game', 'logs')
+LOG_LINE_RE = re.compile(
+    r'DOAX2 native60 jet rate ([0-9A-Fa-f]{8})\s+(\S+)\s+(\S+)\s+(\S+)'
+)
+PLAIN_LINE_RE = re.compile(r'^\s*([0-9A-Fa-f]{8})\s+(\S+)\s+(\S+)\s+(\S+)\s*$')
 
 
 def load(name):
     path = name if os.path.exists(name) else os.path.join(LOGS, name)
     data = {}
-    with open(path) as f:
+    with open(path, encoding='utf-8', errors='replace') as f:
         for line in f:
-            a, v0, d1, d2 = line.split()
+            m = LOG_LINE_RE.search(line) or PLAIN_LINE_RE.match(line)
+            if not m:
+                continue
+            a, v0, d1, d2 = m.groups()
             data[int(a, 16)] = (float(v0), float(d1), float(d2))
     return data
 
 
 def main():
+    if len(sys.argv) != 3:
+        sys.exit('usage: python3 scripts/anim_sweep_compare.py <60_log> <30_log>')
     a, b = load(sys.argv[1]), load(sys.argv[2])
     rows = []
     for k in set(a) & set(b):
