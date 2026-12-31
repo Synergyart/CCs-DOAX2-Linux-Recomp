@@ -70,11 +70,7 @@ inline std::optional<float> CancelNative60JetSpeedGameStep(float raw_speed, floa
   if (!(game_step > 0.0f)) {
     return std::nullopt;
   }
-  const float fixed = raw_speed * 0.5f;
-  if (!std::isfinite(fixed)) {
-    return std::nullopt;
-  }
-  return fixed;
+  return raw_speed * 0.5f;
 }
 
 inline float HalfNative60JetLean(float before744, float after744) {
@@ -145,11 +141,7 @@ inline std::optional<float> HalfNative60JetOmegaComponent(float value) {
   if (!std::isfinite(value)) {
     return std::nullopt;
   }
-  const float halved = value * 0.5f;
-  if (!std::isfinite(halved)) {
-    return std::nullopt;
-  }
-  return halved;
+  return value * 0.5f;
 }
 
 inline std::optional<float> ResolveNative60PhysicsStepTarget(float current,

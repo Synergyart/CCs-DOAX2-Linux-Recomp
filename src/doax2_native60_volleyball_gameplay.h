@@ -32,19 +32,11 @@ struct Native60VolleyInterpState {
     if (delay12 != last_delay) {
       last_delay = delay12;
       second_substep = false;
-      scale = 0.5f;
     } else if (!second_substep) {
       second_substep = true;
       scale = float(delay12) / float(2u * uint32_t(delay12) - 1u);
-    } else {
-      scale = 0.5f;
     }
-    const float dx = raw_dx * scale;
-    const float dz = raw_dz * scale;
-    if (!std::isfinite(dx) || !std::isfinite(dz)) {
-      return std::nullopt;
-    }
-    return VolleyInterpDelta{dx, dz};
+    return VolleyInterpDelta{raw_dx * scale, raw_dz * scale};
   }
 };
 
@@ -56,11 +48,7 @@ inline std::optional<float> HalfVolleyBlockDelta(float before, float after) {
   if (!std::isfinite(delta) || delta == 0.0f) {
     return std::nullopt;
   }
-  const float fixed = before + delta * 0.5f;
-  if (!std::isfinite(fixed)) {
-    return std::nullopt;
-  }
-  return fixed;
+  return before + delta * 0.5f;
 }
 
 inline std::optional<float> PaceVolleyBlockFallDamping(float before_vel,
@@ -77,11 +65,7 @@ inline std::optional<float> PaceVolleyBlockFallDamping(float before_vel,
   if (std::fabs(after_vel - expected_after) > tol) {
     return std::nullopt;
   }
-  const float paced = float(double(before_vel) * std::sqrt(double(damp_30)));
-  if (!std::isfinite(paced)) {
-    return std::nullopt;
-  }
-  return paced;
+  return float(double(before_vel) * std::sqrt(double(damp_30)));
 }
 
 struct VolleyNetApproachFix {
@@ -122,7 +106,6 @@ inline std::optional<VolleyNetApproachFix> PaceVolleyBlockNetApproach(float befo
 
 struct VolleyInputHistoryEntry {
   uint32_t duration;
-  uint32_t buttons;
   uint32_t edge;
 };
 
@@ -158,9 +141,6 @@ inline uint32_t QueryVolleyPreInput60(const std::array<VolleyInputHistoryEntry, 
     }
     skip -= dur;
     idx = (idx - 1u) & 0xFu;
-  }
-  if (skip >= int32_t(entries[idx].duration)) {
-    return 0u;
   }
   int32_t age = (int32_t(entries[idx].duration) - skip) + 2;
   for (int step = 0; step < 16 && age <= max_lookback; ++step) {
@@ -442,10 +422,6 @@ struct VolleySlowMoCorrection {
 struct Native60VolleySlowMoPacer {
   bool hold = false;
 
-  void Reset() {
-    hold = false;
-  }
-
   std::optional<VolleySlowMoCorrection> PostCall(uint8_t active_before,
                                                  uint16_t counter_before,
                                                  float value_before,
@@ -634,61 +610,58 @@ struct Native60HeldCounterSlot {
   }
 
   HeldCounterEndResult End(uint32_t after) {
-    if (is_countdown) {
-      if (pre_bumped) {
-        pre_bumped = false;
-        if (after == before) {
-          hold_next = !hold_this_call;
-          last_after = before;
-          return HeldCounterEndResult{std::nullopt, true};
-        }
-        if (after == uint32_t(before + 1u)) {
-          last_after = before;
-          return HeldCounterEndResult{before, false};
-        }
-        initialized = (after != 0u);
-        hold_next = true;
-        last_after = after;
-        return HeldCounterEndResult{std::nullopt, false};
-      }
-      if (before == 0u) {
-        initialized = (after != 0u);
-        hold_next = true;
-        last_after = after;
-        return HeldCounterEndResult{std::nullopt, false};
-      }
+    if (!is_countdown) {
       const int32_t delta = int32_t(after - before);
-      if (delta == -1) {
+      if (delta == 1 || delta == -1) {
         hold_next = !hold_this_call;
         if (hold_this_call) {
-          last_after = before;
           return HeldCounterEndResult{before, true};
-        }
-        last_after = after;
-        if (after == 0u) {
-          initialized = false;
-          hold_next = true;
         }
         return HeldCounterEndResult{std::nullopt, false};
       }
       if (after != before) {
-        initialized = (after != 0u);
         hold_next = true;
       }
+      return HeldCounterEndResult{std::nullopt, false};
+    }
+    if (pre_bumped) {
+      pre_bumped = false;
+      if (after == before) {
+        hold_next = !hold_this_call;
+        last_after = before;
+        return HeldCounterEndResult{std::nullopt, true};
+      }
+      if (after == uint32_t(before + 1u)) {
+        last_after = before;
+        return HeldCounterEndResult{before, false};
+      }
+      initialized = (after != 0u);
+      hold_next = true;
+      last_after = after;
+      return HeldCounterEndResult{std::nullopt, false};
+    }
+    if (before == 0u) {
+      initialized = (after != 0u);
+      hold_next = true;
       last_after = after;
       return HeldCounterEndResult{std::nullopt, false};
     }
     const int32_t delta = int32_t(after - before);
-    if (delta == 1 || delta == -1) {
+    if (delta == -1) {
       hold_next = !hold_this_call;
       if (hold_this_call) {
         last_after = before;
         return HeldCounterEndResult{before, true};
       }
       last_after = after;
+      if (after == 0u) {
+        initialized = false;
+        hold_next = true;
+      }
       return HeldCounterEndResult{std::nullopt, false};
     }
     if (after != before) {
+      initialized = (after != 0u);
       hold_next = true;
     }
     last_after = after;

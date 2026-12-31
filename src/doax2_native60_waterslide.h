@@ -20,7 +20,6 @@ inline constexpr uint32_t kWaterSlideMgrAddr = 0x8395794Cu;
 inline constexpr uint32_t kWaterSlideMgrPhaseOffset = 0u;
 inline constexpr uint32_t kWaterSlideMgrSubStateOffset = 4u;
 inline constexpr uint32_t kWaterSlideMgrTimerOffset = 8u;
-inline constexpr uint32_t kWaterSlideMgrWinFlagOffset = 12u;
 
 inline constexpr uint32_t kWaterSlideStateAddr = 0x83957D00u;
 inline constexpr uint32_t kWaterSlideStateTrackSOffset = 48u;
@@ -47,10 +46,8 @@ inline constexpr uint32_t kWaterSlidePlayerPoseFrameBOffset = 120u;
 inline constexpr uint32_t kWaterSlidePlayerPoseBlendOffset = 124u;
 
 inline constexpr uint32_t kWaterSlidePayoutWaitTimerAddr = 0x8341F984u;
-inline constexpr uint32_t kWaterSlidePayoutSubStateAddr = 0x8341F9F8u;
 
 inline constexpr uint32_t kWaterSlideAudioStateAddr = 0x83957E80u;
-inline constexpr uint32_t kWaterSlideAudioPrevLateralOffset = 28u;
 inline constexpr uint32_t kWaterSlideAudioVoiceCooldownOffset = 32u;
 
 inline constexpr uint32_t kWaterSlideChuteUvAddr = 0x839857D0u;
@@ -176,18 +173,13 @@ class WaterSlideStepHold60 {
       return std::nullopt;
     }
     holding_ = false;
-    if (count_up_) {
-      if (after == pre_ + 1u || (pre_ != before_ && after == pre_)) {
-        last_after_ = before_;
-        has_last_ = true;
-        return before_;
-      }
-      last_after_ = after;
-      has_last_ = true;
+    if (pre_ != before_ && after == pre_) {
       hold_next_ = true;
-      return std::nullopt;
+      last_after_ = before_;
+      has_last_ = true;
+      return before_;
     }
-    if (after == pre_ - 1u || (pre_ != before_ && after == pre_)) {
+    if (count_up_ ? (after == pre_ + 1u) : (after == pre_ - 1u)) {
       last_after_ = before_;
       has_last_ = true;
       return before_;

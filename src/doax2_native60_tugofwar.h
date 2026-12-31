@@ -64,61 +64,61 @@ struct TugStepHold60 {
   }
 
   std::optional<uint32_t> End(uint32_t after) {
-    if (countdown) {
-      if (pre_bumped) {
-        pre_bumped = false;
-        if (after == before) {
-          hold_next = false;
-          last_after = before;
-          return std::nullopt;
-        }
-        if (after == uint32_t(before + 1u)) {
-          last_after = before;
-          return before;
-        }
-        initialized = (after != 0u);
-        hold_next = true;
-        last_after = after;
-        return std::nullopt;
-      }
-      if (before == 0u) {
-        initialized = (after != 0u);
-        hold_next = true;
-        last_after = after;
-        return std::nullopt;
-      }
+    if (!countdown) {
       const int32_t delta = int32_t(after - before);
-      if (delta == -1) {
+      if (delta == 1 || delta == -1) {
         hold_next = !hold_this_call;
         if (hold_this_call) {
           last_after = before;
           return before;
         }
         last_after = after;
-        if (after == 0u) {
-          initialized = false;
-          hold_next = true;
-        }
         return std::nullopt;
       }
       if (after != before) {
-        initialized = (after != 0u);
         hold_next = true;
       }
       last_after = after;
       return std::nullopt;
     }
+    if (pre_bumped) {
+      pre_bumped = false;
+      if (after == before) {
+        hold_next = false;
+        last_after = before;
+        return std::nullopt;
+      }
+      if (after == uint32_t(before + 1u)) {
+        last_after = before;
+        return before;
+      }
+      initialized = (after != 0u);
+      hold_next = true;
+      last_after = after;
+      return std::nullopt;
+    }
+    if (before == 0u) {
+      initialized = (after != 0u);
+      hold_next = true;
+      last_after = after;
+      return std::nullopt;
+    }
     const int32_t delta = int32_t(after - before);
-    if (delta == 1 || delta == -1) {
+    if (delta == -1) {
       hold_next = !hold_this_call;
       if (hold_this_call) {
         last_after = before;
         return before;
       }
       last_after = after;
+      if (after == 0u) {
+        initialized = false;
+        hold_next = true;
+      }
       return std::nullopt;
     }
     if (after != before) {
+      initialized = (after != 0u);
       hold_next = true;
     }
     last_after = after;
@@ -319,7 +319,6 @@ struct TugAiCooldownHold60 {
 
 struct TugInputHistoryEntry {
   uint32_t duration;
-  uint32_t buttons;
   uint32_t edge;
 };
 
@@ -444,11 +443,7 @@ inline std::optional<float> PaceTugFallFovStep(float before,
   if (std::fabs(delta + step_30) > 1e-6f) {
     return std::nullopt;
   }
-  const float paced = float(double(before) - double(step_30) * 0.5);
-  if (!std::isfinite(paced)) {
-    return std::nullopt;
-  }
-  return paced;
+  return float(double(before) - double(step_30) * 0.5);
 }
 
 inline uint16_t TugDoubleDurationU16(uint16_t duration) {
@@ -469,11 +464,7 @@ inline std::optional<float> PaceTugFloatVelocityDamp(float before,
     return std::nullopt;
   }
   const double a = std::sqrt(double(damp_30));
-  const float paced = float((a * double(before) + double(after)) / (a + 1.0));
-  if (!std::isfinite(paced)) {
-    return std::nullopt;
-  }
-  return paced;
+  return float((a * double(before) + double(after)) / (a + 1.0));
 }
 
 inline constexpr bool IsTugSplashBoneSlot(size_t slot) {

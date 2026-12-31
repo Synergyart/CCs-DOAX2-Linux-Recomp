@@ -214,24 +214,24 @@ int main() {
 
   {
     std::array<doax2::VolleyInputHistoryEntry, 16> ring{};
-    for (auto& e : ring) e = {999u, 0u, 0u};
-    ring[2] = {4u, 0x100u, 0x100u};
+    for (auto& e : ring) e = {999u, 0u};
+    ring[2] = {4u, 0x100u};
     Check(doax2::QueryVolleyPreInput60(ring, 2u, 1u, 20u, 0u, 0u, 0u, 0u) == 0u,
           "newest 4 frames skipped at 60 Hz");
-    ring[2] = {5u, 0x100u, 0x100u};
+    ring[2] = {5u, 0x100u};
     Check(doax2::QueryVolleyPreInput60(ring, 2u, 1u, 20u, 0u, 0u, 0u, 0u) == 0x100u,
           "5-frame-old press visible after 4-frame skip");
-    ring[2] = {14u, 0x200u, 0x200u};
+    ring[2] = {14u, 0x200u};
     Check(doax2::QueryVolleyPreInput60(ring, 2u, 1u, 20u, 0u, 0u, 0u, 0u) == 0x200u,
           "14-frame-old press inside 200ms state lookback");
-    ring[2] = {15u, 0x200u, 0x200u};
+    ring[2] = {15u, 0x200u};
     Check(doax2::QueryVolleyPreInput60(ring, 2u, 1u, 20u, 0u, 0u, 0u, 0u) == 0u,
           "15-frame-old press outside 200ms state lookback");
-    ring[0] = {2u, 0x400u, 0x400u};
-    ring[1] = {6u, 0u, 0u};
+    ring[0] = {2u, 0x400u};
+    ring[1] = {6u, 0u};
     Check(doax2::QueryVolleyPreInput60(ring, 1u, 0u, 0u, 1u, 0u, 10u, 0u) == 0x400u,
           "side_frames cap 6 accepts 8-frame-old press across entries");
-    ring[1] = {7u, 0u, 0u};
+    ring[1] = {7u, 0u};
     Check(doax2::QueryVolleyPreInput60(ring, 1u, 0u, 0u, 1u, 0u, 10u, 0u) == 0u,
           "side_frames cap 6 rejects 9-frame-old press");
     Check(doax2::QueryVolleyPreInput60(ring, 1u, 1u, 3u, 0u, 0u, 0u, 0u) == 0u,
@@ -670,10 +670,10 @@ int main() {
           "idle taunt guard suppresses duplicate 300-frame fires");
   }
   {
-    const float pre = doax2::ComputeServePulsePreStep(10.0f);
+    const float pre = doax2::PaceHalfFloat(10.0f);
     Check(std::fabs(pre - 5.0f) <= 1e-6f &&
-              std::fabs(doax2::ResolveServePulsePostStep(10.0f, pre, pre) - 10.0f) <= 1e-6f &&
-              std::fabs(doax2::ResolveServePulsePostStep(10.0f, pre, -10.0f) - (-10.0f)) <= 1e-6f,
+              std::fabs(doax2::RestoreIfUnchanged(10.0f, pre, pre) - 10.0f) <= 1e-6f &&
+              std::fabs(doax2::RestoreIfUnchanged(10.0f, pre, -10.0f) - (-10.0f)) <= 1e-6f,
           "serve pulse halves step and preserves boundary flip");
 
     float alpha = 0.0f;
@@ -843,16 +843,16 @@ int main() {
           "tug AI 1-frame opponent edge never gated on held tick");
 
     std::array<doax2::TugInputHistoryEntry, 16> ring{};
-    for (auto& e : ring) e = {999u, 0u, 0u};
-    ring[4] = {1u, 0x4u, 0x4u};
-    ring[5] = {12u, 0u, 0u};
+    for (auto& e : ring) e = {999u, 0u};
+    ring[4] = {1u, 0x4u};
+    ring[5] = {12u, 0u};
     Check(doax2::TugLookbackAgeMatch(ring, 5u, doax2::kTugLookbackMask, 12) == 0x4u,
           "tug lookback matches 12-frame-old (200ms) press and returns full edge word");
-    ring[5] = {13u, 0u, 0u};
+    ring[5] = {13u, 0u};
     Check(doax2::TugLookbackAgeMatch(ring, 5u, doax2::kTugLookbackMask, 12) == 0u,
           "tug lookback rejects 13-frame-old press");
-    ring[4] = {1u, 0x18u, 0x18u};
-    ring[5] = {5u, 0u, 0u};
+    ring[4] = {1u, 0x18u};
+    ring[5] = {5u, 0u};
     Check(doax2::TugLookbackAgeMatch(ring, 5u, doax2::kTugLookbackMask, 12) == 0x18u,
           "tug lookback returns full edge word including upper bits");
 
@@ -1835,6 +1835,9 @@ int main() {
       Check(early == 2u, "waterslide countdown pre-bumps 1 to 2 on held frame");
       if (const auto post = payout_hold.End(early)) early = *post;
       Check(early == 1u, "waterslide countdown restores 2 to 1 on early return");
+      const auto retry = payout_hold.Begin(early);
+      Check(retry && *retry == 2u,
+            "waterslide countdown re-arms 1 to 2 hold after early return");
 
       doax2::WaterSlideStepHold60 exit_hold{true, 15u, ~0u};
       uint32_t up = 0u;

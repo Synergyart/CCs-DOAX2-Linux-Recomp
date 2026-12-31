@@ -10,11 +10,9 @@
 
 namespace doax2 {
 
-constexpr uint32_t kReplayRingStateAddr = 0x834205F0u;
 constexpr uint32_t kReplayRecordedCountAddr = 0x834205F4u;
 constexpr uint32_t kReplaySpeedAddr = 0x83420564u;
 constexpr uint32_t kReplaySlowMoRampAddr = 0x82E71FE4u;
-constexpr uint32_t kReplayCursorAddr = 0x833B8DBCu;
 constexpr uint32_t kReplayPauseFlagAddr = 0x833B74B1u;
 
 constexpr uint32_t kCamMode4StateAddr = 0x82E55900u;
@@ -49,7 +47,6 @@ constexpr uint32_t kVolleyVoiceCooldownOffset = 16u;
 constexpr uint32_t kVolleyPhaseFramesAddr = 0x839525B4u;
 constexpr uint32_t kVolleyIdleTauntPeriod = 300u;
 
-constexpr uint32_t kServePulseValueAddr = 0x8394E7F0u;
 constexpr uint32_t kServePulseStepAddr = 0x8394E7F4u;
 
 constexpr uint32_t kHudBannerBaseAddr = 0x83952738u;
@@ -288,12 +285,6 @@ struct Native60PreHoldPtr {
   uint32_t last_seen = 0;
   bool initialized = false;
 
-  void Reset() {
-    hold_next = true;
-    last_seen = 0;
-    initialized = false;
-  }
-
   Native60PreHoldU32Plan PrepareAdvance(uint32_t current,
                                         uint32_t step,
                                         bool can_hold) const {
@@ -396,9 +387,6 @@ inline float PaceCameraSmoothDivisor(float divisor) {
   }
   const double d = double(divisor);
   const double radicand = 1.0 - (1.0 / d);
-  if (!(radicand >= 0.0)) {
-    return divisor;
-  }
   const double paced = d * (1.0 + std::sqrt(radicand));
   if (!std::isfinite(paced) || paced > double(std::numeric_limits<float>::max())) {
     return std::numeric_limits<float>::max();
@@ -425,11 +413,7 @@ inline std::optional<float> PaceLinearDeltaIfNear(float before,
   if (!std::isfinite(delta) || std::fabs(delta - expected_delta) > tolerance) {
     return std::nullopt;
   }
-  const float paced = before + delta * 0.5f;
-  if (!std::isfinite(paced)) {
-    return std::nullopt;
-  }
-  return paced;
+  return before + delta * 0.5f;
 }
 
 inline std::optional<float> AdjustDividedCameraParam(float divided_value,
@@ -465,11 +449,7 @@ inline std::optional<float> PaceExponentialDampIfMatched(float before,
   if (std::fabs(double(after) - expected) > tol) {
     return std::nullopt;
   }
-  const double paced = double(before) * std::sqrt(double(decay_factor));
-  if (!std::isfinite(paced)) {
-    return std::nullopt;
-  }
-  return float(paced);
+  return float(double(before) * std::sqrt(double(decay_factor)));
 }
 
 struct CameraSwayPlan {
@@ -492,13 +472,6 @@ struct CameraSwayChannel60 {
   int32_t last_counter = 0;
   int32_t last_duration = 0;
   bool initialized = false;
-
-  void Reset() {
-    hold_next = true;
-    last_counter = 0;
-    last_duration = 0;
-    initialized = false;
-  }
 
   CameraSwayPlan Prepare(int32_t counter, int32_t duration, bool reload_on_gt) const {
     if (duration <= 0 || counter < 0) {
@@ -555,19 +528,6 @@ struct CameraSwayChannel60 {
     return CameraSwayCommit{counter_after, duration_after, false, false};
   }
 };
-
-inline float ScaleCountdownLerpStep(float before,
-                                    float after,
-                                    int32_t remaining_before,
-                                    bool is_advance_frame) {
-  if (!std::isfinite(before) || !std::isfinite(after) || remaining_before < 1) {
-    return after;
-  }
-  const double scale =
-      is_advance_frame ? (double(remaining_before) / double(2 * remaining_before - 1)) : 0.5;
-  const double paced = double(before) + (double(after) - double(before)) * scale;
-  return std::isfinite(paced) ? float(paced) : after;
-}
 
 inline int32_t PaceCameraImpulsePeriod(int32_t period) {
   if (period <= 0) {
@@ -640,10 +600,6 @@ struct RumbleCadence {
 struct VolleyVoiceTauntGuard {
   std::array<uint32_t, 4> last_taunt_frame{};
 
-  void Reset() {
-    last_taunt_frame.fill(0u);
-  }
-
   bool ShouldSuppressDuplicateTaunt(uint32_t player, uint32_t phase_frames) {
     if (player >= last_taunt_frame.size()) {
       return false;
@@ -662,23 +618,6 @@ struct VolleyVoiceTauntGuard {
     return false;
   }
 };
-
-inline float ComputeServePulsePreStep(float step) {
-  if (!std::isfinite(step)) {
-    return step;
-  }
-  return step * 0.5f;
-}
-
-inline float ResolveServePulsePostStep(float before_step, float pre_step, float after_step) {
-  if (!std::isfinite(before_step) || !std::isfinite(pre_step) || !std::isfinite(after_step)) {
-    return after_step;
-  }
-  if (after_step == pre_step) {
-    return before_step;
-  }
-  return after_step;
-}
 
 inline float PaceHudBannerOpacity(float before, float after, float full_step = 0.05f) {
   if (!std::isfinite(before) || !std::isfinite(after) || !std::isfinite(full_step) ||
@@ -761,12 +700,6 @@ struct VolleyPathPlayback60 {
   };
 
   std::array<Slot, 4> slots{};
-
-  void Reset() {
-    for (auto& slot : slots) {
-      slot = Slot{};
-    }
-  }
 
   VolleyPathStepResult Step(uint32_t player,
                             uint8_t active_before,
