@@ -22,7 +22,7 @@ speed.
 > Not affiliated with or endorsed by Koei Tecmo, Team NINJA or Microsoft.
 > All trademarks belong to their respective owners.
 
-Current version: **1.0.7** (see [CHANGELOG.md](CHANGELOG.md)).
+Current version: **1.0.8** (see [CHANGELOG.md](CHANGELOG.md)).
 
 ## Supported game version
 

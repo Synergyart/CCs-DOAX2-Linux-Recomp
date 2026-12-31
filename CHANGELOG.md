@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.8
+
+### Bug Fixes
+
+- Fixed Water Slide timer hold re-arm when a guest function returns early without stepping (`WaterSlideStepHold60::End`).
+- Fixed cross-thread data race on Water Slide `phase3_sim_frame` using `std::atomic`.
+- Fixed Water Slide Phase 7 exit timer hold reset when leaving exit substate (`sub_826A7C70`).
+- Removed dead audio/CVar hooks, unused input-ring guest loads, unreachable guards, and duplicated gate/camera helpers across minigame 60 FPS code.
+
 ## 1.0.7
 
 60 FPS gameplay, physics, camera, banner, and timer parity fixes for Butt Battle, Pool Hopping, Beach Flags, and Water Slide.

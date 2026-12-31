@@ -1,4 +1,4 @@
-CC's DOAX2 Linux Recomp v1.0.7 - native Linux x86_64 port of Dead or Alive Xtreme 2 (Xbox 360)
+CC's DOAX2 Linux Recomp v1.0.8 - native Linux x86_64 port of Dead or Alive Xtreme 2 (Xbox 360)
 
 This package does NOT include the game. You need your own copy of
 Dead or Alive Xtreme 2 for the Xbox 360 (retail disc, title ID 544307D2).
