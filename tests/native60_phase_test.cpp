@@ -4,6 +4,10 @@
 #include "../src/doax2_native60_volleyball_gameplay.h"
 #include "../src/doax2_native60_volleyball_fx.h"
 #include "../src/doax2_native60_tugofwar.h"
+#include "../src/doax2_native60_buttbattle.h"
+#include "../src/doax2_native60_poolhopping.h"
+#include "../src/doax2_native60_flags.h"
+#include "../src/doax2_native60_waterslide.h"
 
 #include <array>
 #include <cmath>
@@ -1010,6 +1014,1090 @@ int main() {
     }
     Check(captures == 1 && wipe_ticks == 62 && wipe_total == 60u && sprite_advances == 30,
           "tug water wipe doubles smooth 60-Hz sweep, captures once, survives pause, and paces sprite sheet");
+  }
+  {
+    doax2::ButtStepHold60 ai_cd{};
+    uint32_t cd = 15u;
+    int ticks = 0;
+    while (cd > 0u && ticks < 50) {
+      if (const auto pre = ai_cd.Begin(cd)) cd = *pre;
+      cd -= 1u;
+      if (const auto post = ai_cd.End(cd)) cd = *post;
+      ++ticks;
+    }
+    Check(ticks == 30 && cd == 0u,
+          "butt AI wait cooldown 15 takes exact 30 frames including 1 -> 0 pre-hold");
+    cd = 1u;
+    if (const auto pre = ai_cd.Begin(cd)) cd = *pre;
+    Check(cd == 2u, "butt step hold pre-bumps 1 -> 2 on held frame");
+    if (const auto post = ai_cd.End(cd)) cd = *post;
+    Check(cd == 1u, "butt step hold restores 2 -> 1 when guest did not decrement");
+    if (const auto pre = ai_cd.Begin(cd)) cd = *pre;
+    cd = 0u;
+    Check(!ai_cd.End(cd).has_value() && cd == 0u,
+          "butt step hold passes through external zero clear");
+    for (uint32_t payout_init : {90u, 60u}) {
+      uint32_t pcd = payout_init;
+      int pticks = 0;
+      while (pcd > 0u && pticks < 250) {
+        if (const auto pre = ai_cd.Begin(pcd)) pcd = *pre;
+        pcd -= 1u;
+        if (const auto post = ai_cd.End(pcd)) pcd = *post;
+        ++pticks;
+      }
+      Check(pticks == int(payout_init * 2u) && pcd == 0u,
+            "butt payout countdown takes exact 2x frames across reloads");
+    }
+
+    doax2::ButtPhaseTimerHold60 phase{};
+    uint32_t timer = 90u;
+    int cam_fires = 0;
+    int cam_fire_tick = -1;
+    int st1_ticks = 0;
+    while (timer > 0u && st1_ticks < 220) {
+      if (const auto pre = phase.Begin(1u, timer, 45u)) timer = *pre;
+      timer -= 1u;
+      if (timer == 45u) {
+        ++cam_fires;
+        cam_fire_tick = st1_ticks + 1;
+      }
+      if (const auto post = phase.End(1u, timer)) timer = *post;
+      ++st1_ticks;
+    }
+    Check(st1_ticks == 180 && cam_fires == 1 && cam_fire_tick == 90 && timer == 0u,
+          "butt state 1 countdown 90 takes 180 frames and fires ==45 once at tick 90");
+
+    timer = 46u;
+    phase.Reset();
+    if (const auto pre = phase.Begin(1u, timer, 45u)) timer = *pre;
+    Check(timer == 47u, "butt phase timer pre-bumps K+1 on hold tick");
+    if (const auto post = phase.End(1u, timer)) timer = *post;
+    Check(timer == 46u, "butt phase timer restores K+1 on early return without flipping parity");
+    if (const auto pre = phase.Begin(1u, timer, 45u)) timer = *pre;
+    Check(timer == 47u, "butt phase timer re-arms K+1 pre-bump after paused tick");
+    timer -= 1u;
+    Check(!phase.End(1u, timer).has_value() && timer == 46u,
+          "butt phase timer consumes K+1 hold without firing K");
+    Check(!phase.Begin(1u, timer, 45u).has_value(),
+          "butt phase timer steps K+1 -> K on second tick");
+    timer -= 1u;
+    Check(!phase.End(1u, timer).has_value() && timer == 45u,
+          "butt phase timer reaches K cleanly");
+
+    timer = 46u;
+    phase.Reset();
+    if (const auto pre = phase.Begin(1u, timer, 45u)) timer = *pre;
+    Check(!phase.End(2u, 64u).has_value(),
+          "butt phase timer state skip during pre-bump cleanly transitions without restoring old timer");
+    int st2_fires = 0;
+    int st2_ticks = 0;
+    timer = 64u;
+    while (timer > 0u && st2_ticks < 200) {
+      if (const auto pre = phase.Begin(2u, timer, 45u)) timer = *pre;
+      timer -= 1u;
+      if (timer == 45u) ++st2_fires;
+      if (const auto post = phase.End(2u, timer)) timer = *post;
+      ++st2_ticks;
+    }
+    Check(st2_ticks == 128 && st2_fires == 1 && timer == 0u,
+          "butt state 2 countdown fires dynamic trigger_k exactly once");
+
+    phase.Reset();
+    uint32_t st3_timer = 0u;
+    for (int f = 0; f < 20; ++f) {
+      Check(!phase.Begin(3u, st3_timer, 0u).has_value(), "butt state 3 count-up never pre-bumps");
+      st3_timer += 1u;
+      if (const auto post = phase.End(3u, st3_timer)) st3_timer = *post;
+    }
+    Check(st3_timer == 10u, "butt state 3 count-up advances 10 times in 20 frames");
+
+    Check(!phase.Begin(3u, st3_timer, 0u).has_value(), "butt state 3 before transition");
+    Check(!phase.End(4u, 49u).has_value(),
+          "butt state 3 -> 4 transition preserves 49 so ==49 does not double-fire");
+    uint32_t st4_timer = 49u;
+    int st4_fires = 0;
+    int st4_ticks = 0;
+    while (st4_timer > 0u && st4_ticks < 150) {
+      if (const auto pre = phase.Begin(4u, st4_timer, 49u)) st4_timer = *pre;
+      st4_timer -= 1u;
+      if (st4_timer == 49u) ++st4_fires;
+      if (const auto post = phase.End(4u, st4_timer)) st4_timer = *post;
+      ++st4_ticks;
+    }
+    Check(st4_ticks == 98 && st4_fires == 0 && st4_timer == 0u,
+          "butt state 4 finishes 49 -> 0 in 98 frames without re-firing ==49");
+    Check(!phase.Begin(5u, 30u, 0u).has_value() && !phase.End(5u, 30u).has_value(),
+          "butt state 5 resets phase timer cleanly");
+
+    doax2::ButtInputBuffer16 ibuf{};
+    std::array<int32_t, 8> gx{};
+    std::array<int32_t, 8> gy{};
+    auto guest_shift_and_sample = [&](int32_t nx, int32_t ny) {
+      ibuf.BeforeShift(gx[0], gy[0]);
+      for (size_t i = 7u; i > 0u; --i) {
+        gx[i] = gx[i - 1u];
+        gy[i] = gy[i - 1u];
+      }
+      gx[0] = nx;
+      gy[0] = ny;
+      if (const auto proj = ibuf.AfterSample(gx[0], gy[0])) {
+        gx[7] = proj->first;
+        gy[7] = proj->second;
+      }
+    };
+    auto guest_scan = [&]() -> std::pair<int32_t, int32_t> {
+      for (size_t i = 0u; i < 8u; ++i) {
+        if (gx[i] != 0) return {gx[i], 0};
+        if (gy[i] != 0) return {0, gy[i]};
+      }
+      return {0, 0};
+    };
+    guest_shift_and_sample(1, 0);
+    Check(guest_scan().first == 1, "butt input buffer captures human edge on tick 0");
+    for (int t = 1; t < 16; ++t) {
+      guest_shift_and_sample(0, 0);
+      Check(guest_scan().first == 1, "butt input buffer retains edge across all 16 ticks (267ms)");
+    }
+    guest_shift_and_sample(0, 0);
+    Check(guest_scan().first == 0 && guest_scan().second == 0,
+          "butt input buffer expires edge on tick 16");
+    ibuf.Reset();
+    gx.fill(0);
+    gy.fill(0);
+    guest_shift_and_sample(1, 0);
+    for (int t = 1; t < 10; ++t) guest_shift_and_sample(0, 0);
+    Check(gx[7] == 1 && gx[0] == 0, "butt input buffer projects aged edge only into slot 7");
+    gx[0] = -1;
+    Check(guest_scan().first == -1, "butt CPU slot-0 injection wins priority over projected slot 7");
+    guest_shift_and_sample(0, 0);
+    Check(gx[1] == -1 && gx[7] == 0,
+          "butt BeforeShift syncs CPU slot-0 injection and stops projecting older slot 7");
+
+    doax2::ButtFloatMidpointState60 flt{};
+    doax2::ButtFloatPhysicsState st{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    auto step_float_sim = [](const doax2::ButtFloatPhysicsState& in) {
+      doax2::ButtFloatPhysicsState out = in;
+      out.vy = in.vy * 0.95f + (0.10f - in.y) * 0.12f;
+      out.y = in.y + out.vy;
+      out.vel_x = (in.vel_x + 0.01f) * 0.8f;
+      out.rot_x = in.rot_x + 0.001f;
+      out.vel_z = (in.vel_z - 0.01f) * 0.8f;
+      out.rot_z = in.rot_z - 0.001f;
+      return out;
+    };
+    flt.SyncExternalState(st, true);
+    Check(!flt.IsHoldTick(), "butt float starts with sim tick");
+    const auto sim0 = step_float_sim(st);
+    st = flt.CommitSimStep(st, sim0);
+    Check(std::fabs(st.y - 0.5f * sim0.y) <= 1e-6f &&
+              std::fabs(st.rot_x - 0.5f * sim0.rot_x) <= 1e-6f,
+          "butt float sim tick publishes exact visual midpoint");
+    st.vy += 0.005f;
+    flt.SyncExternalState(st, true);
+    Check(flt.IsHoldTick(), "butt float schedules hold tick after sim tick");
+    st = flt.ConsumeHoldTick();
+    Check(std::fabs(st.y - sim0.y) <= 1e-6f &&
+              std::fabs(st.vy - (sim0.vy + 0.005f)) <= 1e-6f,
+          "butt float hold tick publishes endpoint and preserves pre-hold vy impulse");
+    st.vy += 0.010f;
+    st.vel_x = 0.0f;
+    st.vel_z = 0.0f;
+    flt.SyncExternalState(st, true);
+    const auto prep = flt.PrepareSimInput();
+    Check(prep.has_value() && std::fabs(prep->vy - (sim0.vy + 0.015f)) <= 1e-6f &&
+              prep->vel_x == 0.0f && prep->vel_z == 0.0f,
+          "butt float conserves both vy impulses and syncs external velX/velZ zeroing");
+    st.y = -0.25f;
+    flt.SyncExternalState(st, true);
+    Check(!flt.has_sim && !flt.IsHoldTick(),
+          "butt float detects external platform reset and resets cleanly");
+    flt.CommitSimStep(st, step_float_sim(st));
+    flt.SyncExternalState(st, false);
+    Check(!flt.has_sim, "butt float resets when float_phys_en == 0");
+
+    Check(doax2::ButtPaceYawStep(2730) == 1365 && doax2::ButtPaceYawStep(1) == 1 &&
+              doax2::ButtPaceYawStep(0) == 0 && doax2::ButtPaceYawStep(-10) == -10,
+          "butt yaw speed halves 2730 -> 1365 and preserves <= 1");
+
+    std::array<doax2::ButtAiReactionEdge60, 2> edges{};
+    Check(!edges[0].ShouldSuppressReaction(10u, 1u, 0) &&
+              !edges[0].ShouldSuppressReaction(10u, 1u, 1) &&
+              edges[0].ShouldSuppressReaction(10u, 1u, 1) &&
+              !edges[0].ShouldSuppressReaction(11u, 1u, 1) &&
+              edges[0].ShouldSuppressReaction(11u, 1u, 1) &&
+              !edges[0].ShouldSuppressReaction(11u, 1u, 2) &&
+              !edges[0].ShouldSuppressReaction(11u, 1u, 1) &&
+              !edges[1].ShouldSuppressReaction(10u, 1u, 1) &&
+              edges[1].ShouldSuppressReaction(10u, 1u, 1),
+          "butt AI reaction edge allows exactly one frame-1 roll per attack for 1P and CPU-vs-CPU");
+
+    Check(doax2::ButtDoubleHudFadeMax(20u) == 40u &&
+              !doax2::ButtDoubleHudFadeMax(40u).has_value() &&
+              !doax2::ButtDoubleHudFadeMax(0u).has_value(),
+          "butt HUD fade max doubles 20 -> 40 once");
+
+    doax2::ButtOutroExitFadeEdge60 outro{};
+    Check(!outro.ShouldSuppressDuplicateFade(104, 120u) &&
+              !outro.ShouldSuppressDuplicateFade(105, 120u) &&
+              outro.ShouldSuppressDuplicateFade(105, 120u) &&
+              !outro.ShouldSuppressDuplicateFade(106, 120u) &&
+              !outro.ShouldSuppressDuplicateFade(0, 120u) &&
+              !outro.ShouldSuppressDuplicateFade(105, 120u) &&
+              outro.ShouldSuppressDuplicateFade(105, 120u) &&
+              !outro.ShouldSuppressDuplicateFade(0, 10u),
+          "butt State 5 exit-fade edge suppresses duplicate total-15 tick and re-arms across matches");
+  }
+  {
+    doax2::PoolStepHold60 cd{true};
+    uint32_t val = 15u;
+    int ticks = 0;
+    while (val > 0u && ticks < 50) {
+      if (const auto pre = cd.Begin(val)) val = *pre;
+      val -= 1u;
+      if (const auto post = cd.End(val)) val = *post;
+      ++ticks;
+    }
+    Check(ticks == 30 && val == 0u,
+          "pool countdown 15 takes exact 30 frames including 1 -> 0 pre-hold");
+    val = 1u;
+    if (const auto pre = cd.Begin(val)) val = *pre;
+    Check(val == 2u, "pool countdown pre-bumps 1 -> 2 on held frame");
+    if (const auto post = cd.End(val)) val = *post;
+    Check(val == 1u, "pool countdown restores 2 -> 1 when guest does not decrement");
+
+    doax2::PoolStepHold60 banner{true};
+    uint32_t bval = 31u;
+    bval = banner.OnInitFallthroughDecrement(bval);
+    Check(bval == 32u, "pool banner fallthrough restores 31 -> 32");
+    int bticks = 1;
+    while (bval > 0u && bticks < 100) {
+      if (const auto pre = banner.Begin(bval)) bval = *pre;
+      bval -= 1u;
+      if (const auto post = banner.End(bval)) bval = *post;
+      ++bticks;
+    }
+    Check(bticks == 64 && bval == 0u, "pool 32-frame banner takes exact 64 frames");
+
+    doax2::PoolStepHold60 up{false};
+    uint32_t clock = 0u;
+    for (int i = 0; i < 30; ++i) {
+      up.Begin(clock);
+      clock += 1u;
+      if (const auto post = up.End(clock)) clock = *post;
+    }
+    Check(clock == 15u, "pool count-up advances 15 times in 30 frames");
+
+    doax2::PoolPayoutWaitHold60 payout{};
+    uint32_t pt = 0u;
+    int fire90_count = 0;
+    int fire90_tick = -1;
+    for (int f = 1; f <= 200; ++f) {
+      payout.Begin(pt);
+      if (pt == 90u) {
+        ++fire90_count;
+        fire90_tick = f;
+      }
+      pt += 1u;
+      if (const auto post = payout.End(pt)) pt = *post;
+    }
+    Check(fire90_count == 1 && fire90_tick == 181,
+          "pool payout wait fires ==90 once at exact 2x tick 181");
+
+    doax2::PoolLandingLockHold60 lock{};
+    uint32_t lval = 10u;
+    int pre_input_ticks = 0;
+    int land_fires = 0;
+    int land_tick = -1;
+    for (int f = 1; f <= 30 && lval > 0u; ++f) {
+      if (lval == 1u) ++pre_input_ticks;
+      lock.Begin(lval);
+      lval -= 1u;
+      bool landed = (lval == 0u);
+      const auto act = lock.End(lval);
+      if (act.store_lock) lval = *act.store_lock;
+      if (act.suppress_landing) landed = false;
+      if (landed) {
+        ++land_fires;
+        land_tick = f;
+      }
+    }
+    Check(pre_input_ticks == 2 && land_fires == 1 && land_tick == 20 && lval == 0u,
+          "pool landing lock spans exact 2x ticks with 2-tick ==1 pre-input window and single landing");
+
+    doax2::PoolRhythmBonusHold60 rhythm{};
+    uint32_t rval = 0u;
+    rval = 2u;
+    if (const auto fix = rhythm.Step(0u, rval)) rval = *fix;
+    Check(rval == 2u, "pool rhythm bonus accepts fresh 0 -> 2 init");
+    std::array<uint32_t, 5> observed_rhythm{};
+    for (size_t i = 0; i < observed_rhythm.size(); ++i) {
+      observed_rhythm[i] = rval;
+      const uint32_t rb = rval;
+      if (rval > 0u) rval -= 1u;
+      if (const auto fix = rhythm.Step(rb, rval)) rval = *fix;
+      Check(rval <= 2u, "pool rhythm bonus never exceeds 2 avoiding srw underflow");
+    }
+    Check(observed_rhythm[0] == 2u && observed_rhythm[1] == 2u &&
+              observed_rhythm[2] == 1u && observed_rhythm[3] == 1u &&
+              observed_rhythm[4] == 0u,
+          "pool rhythm bonus holds 2 for 2 ticks and 1 for 2 ticks strictly in {2,1,0}");
+
+    Check(doax2::PoolDoubleHoldThreshold(0u, 4u) == 8u &&
+              !doax2::PoolDoubleHoldThreshold(4u, 3u).has_value() &&
+              !doax2::PoolDoubleHoldThreshold(0u, 1u).has_value(),
+          "pool hold threshold doubles 0 -> 4 to 8 and ignores other transitions");
+
+    const auto snap = doax2::PoolScaleSnapInit(5u, 2.0f, -1.0f, 4.0f);
+    Check(snap.has_value() && snap->frames == 10u &&
+              std::fabs(snap->dx - 1.0f) <= 1e-6f &&
+              std::fabs(snap->dy + 0.5f) <= 1e-6f &&
+              std::fabs(snap->dz - 2.0f) <= 1e-6f &&
+              !doax2::PoolScaleSnapInit(10u, 1.0f, 0.0f, 0.0f).has_value() &&
+              !doax2::PoolScaleSnapInit(5u, std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f)
+                   .has_value(),
+          "pool snap init scales 5 -> 10 and halves delta cleanly");
+
+    Check(doax2::PoolDoublePhaseTimer(200u) == 400u &&
+              doax2::PoolDoublePhaseTimer(15u) == 30u &&
+              doax2::PoolDoublePhaseTimer(1u) == 1u &&
+              doax2::PoolDoublePhaseTimer(0u) == 0u,
+          "pool phase timer doubles > 1 and preserves solo-fall 1");
+
+    Check(doax2::PoolDoublePadBlend(5u, 5u) == 10u &&
+              doax2::PoolDoublePadBlend(2u, 2u) == 4u &&
+              !doax2::PoolDoublePadBlend(10u, 10u).has_value() &&
+              !doax2::PoolDoublePadBlend(4u, 5u).has_value(),
+          "pool pad blend doubles 5 -> 10 and 2 -> 4 once");
+
+    Check(doax2::PoolDoubleInlineTextOutDuration(4u, 1u, 0, 15) == 30u &&
+              !doax2::PoolDoubleInlineTextOutDuration(4u, 1u, 0, 30).has_value() &&
+              !doax2::PoolDoubleInlineTextOutDuration(4u, 2u, 0, 15).has_value(),
+          "pool inline text out duration doubles 15 -> 30 once");
+
+    doax2::PoolAnimFrameHold60 anim_hold{};
+    uint32_t af = 0u;
+    uint32_t alen = 10u;
+    int finish_tick = -1;
+    for (int f = 1; f <= 20; ++f) {
+      if (const auto pre = anim_hold.Begin(af, alen)) alen = *pre;
+      af += 1u;
+      const bool finished = (af == alen - 5u);
+      if (finished) {
+        finish_tick = f;
+        af = 0u;
+        alen = 12u;
+      }
+      const auto act = anim_hold.End(af, alen);
+      if (act.restore_anim_len) alen = *act.restore_anim_len;
+      if (act.store_frame) af = *act.store_frame;
+      if (finished) break;
+    }
+    Check(finish_tick == 10 && alen == 12u && af == 0u,
+          "pool anim frame hold pre-bumps anim_len at len-5 and finishes on exact 2x tick");
+
+    doax2::PoolCpuPadTriggerGuard60 trig{};
+    trig.RecordP1AnimStep(false);
+    Check(!trig.ShouldSuppress(8708u, 12u), "pool CPU pad trigger allows first frame_12 hit");
+    trig.RecordP1AnimStep(true);
+    Check(trig.ShouldSuppress(8708u, 12u), "pool CPU pad trigger suppresses held frame_12 repeat");
+    trig.RecordP1AnimStep(false);
+    Check(!trig.ShouldSuppress(8708u, 12u), "pool CPU pad trigger re-arms after frame advances");
+
+    float amp = 1.0f;
+    for (int i = 0; i < 2; ++i) {
+      amp = doax2::PoolHalfStepDecay(amp, amp * 0.94f);
+    }
+    Check(std::fabs(amp - 0.94f) <= 1e-6f, "two 60-Hz pad idle decay steps equal one 30-Hz step");
+    float neg_amp = -0.5f;
+    for (int i = 0; i < 2; ++i) {
+      neg_amp = doax2::PoolHalfStepDecay(neg_amp, neg_amp * 0.90f);
+    }
+    Check(std::fabs(neg_amp - (-0.45f)) <= 1e-6f &&
+              doax2::PoolHalfStepDecay(0.0f, 0.0f) == 0.0f,
+          "pad idle decay handles negative amplitudes and zero cleanly");
+
+    Check(doax2::PoolPadSlotIndex(doax2::kPoolHopLane0PadsAddr) == 0u &&
+              doax2::PoolPadSlotIndex(doax2::kPoolHopLane0PadsAddr + 56u * 160u) == 56u &&
+              doax2::PoolPadSlotIndex(doax2::kPoolHopLane1PadsAddr) == 57u &&
+              doax2::PoolPadSlotIndex(doax2::kPoolHopLane1PadsAddr + 56u * 160u) == 113u &&
+              !doax2::PoolPadSlotIndex(doax2::kPoolHopLane0PadsAddr - 160u).has_value() &&
+              !doax2::PoolPadSlotIndex(doax2::kPoolHopLane1PadsAddr + 57u * 160u).has_value() &&
+              !doax2::PoolPadSlotIndex(doax2::kPoolHopLane0PadsAddr + 4u).has_value(),
+          "pool pad slot index covers lane0 0..56 and lane1 57..113 and rejects OOB/misaligned");
+
+    doax2::PoolPadPacer60 pad_pacer{};
+    uint32_t pmode = 2u;
+    uint32_t pframe = 0u;
+    uint32_t plen = 4u;
+    uint32_t ripples = 0u;
+    int active_ticks = 0;
+    while (pmode != 0u && active_ticks < 20) {
+      const uint32_t r_before = ripples;
+      const auto pre = pad_pacer.BeginActive(57u, pmode, pframe, plen);
+      if (pre.pre_len) plen = *pre.pre_len;
+      pframe += 1u;
+      if (pframe == plen || pframe == plen + 1u) {
+        pframe = 0u;
+        pmode = 0u;
+        plen = 180u;
+      }
+      if (pframe == 1u) ++ripples;
+      const auto post = pad_pacer.EndActive(57u, pmode, pframe, plen);
+      if (post.restore_len) plen = *post.restore_len;
+      if (post.store_frame) pframe = *post.store_frame;
+      if (post.restore_ripple_count) ripples = r_before;
+      ++active_ticks;
+    }
+    Check(active_ticks == 8 && pmode == 0u && plen == 180u && ripples == 1u,
+          "pool pad active mode takes exact 2x ticks, transitions cleanly to idle, and deduplicates ripples");
+
+    std::array<float, 6> amps = {1.0f, -1.0f, 0.5f, 0.25f, -0.25f, 0.1f};
+    uint32_t f80 = 0u, f84 = 10u, f88 = 0u;
+    for (int t = 0; t < 2; ++t) {
+      pad_pacer.BeginIdle(57u, f80, f84, f88, amps);
+      std::array<float, 6> after_amps{};
+      for (size_t k = 0; k < 6u; ++k) after_amps[k] = amps[k] * 0.96f;
+      f80 += 1u;
+      f88 += 1u;
+      const auto post = pad_pacer.EndIdle(57u, after_amps);
+      amps = post.paced_amps;
+      if (post.restore_counters) {
+        f80 = post.f80;
+        f84 = post.f84;
+        f88 = post.f88;
+      }
+    }
+    Check(f80 == 1u && f88 == 1u && std::fabs(amps[0] - 0.96f) <= 1e-6f &&
+              std::fabs(amps[1] + 0.96f) <= 1e-6f,
+          "pool pad idle mode holds counters on odd tick and matches exact 30-Hz decay in 2 ticks");
+
+    const auto lin_pos = doax2::PoolPaceLinearStep(1.0f, 1.04f, 0.04f);
+    const auto lin_neg = doax2::PoolPaceLinearStep(1.0f, 0.98f, -0.02f);
+    Check(lin_pos && std::fabs(*lin_pos - 1.02f) <= 1e-6f &&
+              lin_neg && std::fabs(*lin_neg - 0.99f) <= 1e-6f &&
+              !doax2::PoolPaceLinearStep(1.0f, 0.0f, 0.04f).has_value(),
+          "pool linear camera step halves positive/negative steps and skips resets");
+
+    doax2::PoolPopupPacer60 popup{};
+    const auto v0_60 = doax2::PoolPopupPacer60::HalveSpawnVelocity({0.0f, 0.10f, 0.0f, 0.0f});
+    Check(std::fabs(v0_60[1] - 0.05f) <= 1e-6f, "pool popup halves spawn velocity");
+    float py30 = 0.0f, vy30 = 0.10f;
+    const float g30 = 0.01f;
+    for (int f = 0; f < 29; ++f) {
+      py30 += vy30;
+      vy30 -= g30;
+      if (vy30 < 0.0f) vy30 = 0.0f;
+    }
+    float py60 = 0.0f, vy60 = v0_60[1];
+    uint32_t page = 1u;
+    int visible_ticks = 0;
+    for (int f = 0; f < 80; ++f) {
+      if (page == 0u) break;
+      const uint32_t ab = page;
+      const float vb = vy60;
+      popup.BeginAge(0u, ab);
+      if (page == 30u) {
+        page = 0u;
+      } else {
+        page += 1u;
+        py60 += vy60;
+        vy60 -= g30;
+        if (vy60 < 0.0f) vy60 = 0.0f;
+        vy60 = doax2::PoolPopupPacer60::PaceGravityVy(vb, vy60, g30);
+        ++visible_ticks;
+      }
+      if (const auto fix = popup.EndAge(0u, page)) page = *fix;
+    }
+    Check(visible_ticks == 58 && page == 0u && std::fabs(py60 - py30) < 0.03f,
+          "pool popup draws exact 58 frames and matches 30-Hz apex height without premature clamp");
+
+    doax2::PoolTallyCadence60 tally{};
+    int tally_runs = 0;
+    for (int f = 0; f < 20; ++f) {
+      if (!tally.ShouldSkipTick(1u)) ++tally_runs;
+    }
+    Check(tally_runs == 10 && !tally.ShouldSkipTick(0u) && !tally.ShouldSkipTick(1u),
+          "pool payout tally runs at exact 30-Hz cadence and resets when inactive");
+  }
+  {
+    Check(doax2::FlagsIsPaused(1u, 0u) && doax2::FlagsIsPaused(0u, 1u) &&
+              !doax2::FlagsIsPaused(0u, 0u) && !doax2::FlagsIsPaused(2u, 0u),
+          "flags pause check matches guest byte==1 predicates");
+
+    {
+      const auto p0 = doax2::FlagsStateClockBegin(0u, 0u, 0.0f, 0.0f, false);
+      Check(!p0.clock_a && !p0.clock_b && !p0.transition,
+            "flags state 0 leaves state clocks untouched");
+      const auto paused = doax2::FlagsStateClockBegin(2u, 2u, 5.0f, 0.0f, true);
+      Check(!paused.clock_a && !paused.clock_b && !paused.transition,
+            "flags paused tick skips pre-subtract and transition post-correct");
+
+      uint32_t state = 1u;
+      uint32_t next = 2u;
+      float c16 = 240.5f;
+      float c20 = 0.0f;
+      int false_start_enable_tick = -1;
+      int ready_end_tick = -1;
+      const float ready_limit = 90.0f;
+      for (int tick = 1; tick <= 200; ++tick) {
+        const auto pre = doax2::FlagsStateClockBegin(state, next, c16, c20, false);
+        if (pre.clock_a) c16 = *pre.clock_a;
+        if (pre.clock_b) c20 = *pre.clock_b;
+        if (state != next) {
+          c16 = 0.0f;
+          state = next;
+        }
+        if (c16 > 20.0f && false_start_enable_tick < 0) {
+          false_start_enable_tick = tick;
+        }
+        c16 += 1.0f;
+        if (c16 > ready_limit && ready_end_tick < 0) {
+          ready_end_tick = tick;
+          next = 4u;
+        }
+        const auto post = doax2::FlagsStateClockEnd(pre, c16, c20);
+        if (post.clock_a) c16 = *post.clock_a;
+        if (post.clock_b) c20 = *post.clock_b;
+        if (ready_end_tick > 0) break;
+      }
+      Check(false_start_enable_tick == 43 && ready_end_tick == 181,
+            "flags state 2 false-start unlocks at exact 700ms (tick 43) and READY ends at tick 181");
+
+      state = 2u;
+      next = 4u;
+      c16 = 90.5f;
+      c20 = 0.0f;
+      int fast_start_ticks = 0;
+      for (int tick = 1; tick <= 30; ++tick) {
+        const auto pre = doax2::FlagsStateClockBegin(state, next, c16, c20, false);
+        if (pre.clock_a) c16 = *pre.clock_a;
+        if (pre.clock_b) c20 = *pre.clock_b;
+        if (state != next) {
+          c16 = 0.0f;
+          c20 = 0.0f;
+          state = next;
+        }
+        c16 += 1.0f;
+        c20 += 1.0f;
+        if (c16 <= 10.0f) ++fast_start_ticks;
+        const auto post = doax2::FlagsStateClockEnd(pre, c16, c20);
+        if (post.clock_a) c16 = *post.clock_a;
+        if (post.clock_b) c20 = *post.clock_b;
+      }
+      Check(fast_start_ticks == 20 && std::fabs(c16 - 15.0f) <= 1e-6f &&
+                std::fabs(c20 - 15.0f) <= 1e-6f,
+            "flags state 4 fast-start window lasts exact 20 ticks (333.3ms) and both clocks track 0.5x");
+
+      state = 6u;
+      next = 6u;
+      c16 = 0.0f;
+      int exit_tick = -1;
+      for (int tick = 1; tick <= 40; ++tick) {
+        const auto pre = doax2::FlagsStateClockBegin(state, next, c16, 0.0f, false);
+        if (pre.clock_a) c16 = *pre.clock_a;
+        c16 += 1.0f;
+        if (c16 > 15.0f) {
+          exit_tick = tick;
+          break;
+        }
+      }
+      Check(exit_tick == 31, "flags state 6 post-reset exit fade finishes at tick 31 (516.7ms)");
+    }
+
+    {
+      float banner = 20.0f;
+      int visible_ticks = 0;
+      while (banner > 0.0f && visible_ticks < 100) {
+        const float mid = banner;
+        banner -= 1.0f;
+        ++visible_ticks;
+        if (const auto paced = doax2::FlagsBannerTimerHalve60(mid, banner)) {
+          banner = *paced;
+        }
+      }
+      Check(visible_ticks == 40 && std::fabs(banner) <= 1e-6f,
+            "flags GO!! 20-frame banner displays for exact 40 frames (666.7ms)");
+      Check(!doax2::FlagsBannerTimerHalve60(0.0f, 0.0f).has_value() &&
+                !doax2::FlagsBannerTimerHalve60(20.0f, 90.0f).has_value() &&
+                !doax2::FlagsBannerTimerHalve60(std::numeric_limits<float>::quiet_NaN(), 0.0f)
+                     .has_value(),
+            "flags banner timer rejects zero, overwritten, and nonfinite inputs");
+    }
+
+    {
+      for (uint32_t delay : {0u, 1u, 2u, 5u}) {
+        doax2::FlagsCpuTimerHold60 cpu_hold{};
+        uint32_t timer = delay;
+        int impulses = 0;
+        const int total_ticks = int((delay + 1u) * 2u * 5u);
+        for (int t = 0; t < total_ticks; ++t) {
+          if (const auto pre = cpu_hold.Begin(timer)) timer = *pre;
+          if (timer > 0u) {
+            timer -= 1u;
+          } else {
+            timer = delay;
+          }
+          if (timer == 0u) ++impulses;
+          if (const auto post = cpu_hold.End(timer)) timer = *post;
+        }
+        Check(impulses == 5,
+              "flags CPU timer hold delivers exact 1 impulse per 2*(D+1) ticks including D=0 and D=1");
+      }
+      doax2::FlagsCpuTimerHold60 cpu_hold{};
+      const auto p0 = cpu_hold.Begin(0u);
+      Check(p0 && *p0 == 2u, "flags CPU timer hold pre-stores 2 on held zero tick");
+      const auto r0 = cpu_hold.End(1u);
+      Check(r0 && *r0 == 0u, "flags CPU timer hold restores 0 after held zero decrement");
+      Check(!cpu_hold.Begin(0u).has_value(), "flags CPU timer hold unholds next zero reroll tick");
+    }
+
+    {
+      const float g_bound = doax2::PaceFlagsGauge60(0.495f, 0.480f, 0.015f, 1.0f, false);
+      Check(std::fabs(g_bound - 0.4875f) <= 1e-6f,
+            "flags gauge human decay below 0.5 boundary avoids tier jump");
+
+      float h60 = 1.0f;
+      h60 = doax2::PaceFlagsGauge60(h60, h60 - 0.10f + 0.60f, 0.10f, 1.0f, false);
+      h60 = doax2::PaceFlagsGauge60(h60, h60 - 0.10f, 0.10f, 1.0f, false);
+      Check(std::fabs(h60 - 1.50f) <= 1e-6f,
+            "flags human gauge press + decay across 2 ticks matches exact 30-Hz step");
+
+      float c60 = 1.0f;
+      c60 = doax2::PaceFlagsGauge60(c60, c60 - 0.10f + 0.40f, 0.10f, 1.0f, true);
+      c60 = doax2::PaceFlagsGauge60(c60, c60 - 0.10f, 0.10f, 1.0f, true);
+      Check(std::fabs(c60 - 1.30f) <= 1e-6f,
+            "flags CPU gauge impulse + decay across 2 ticks matches exact 30-Hz parity at strength 1.0");
+
+      const float c_scaled =
+          doax2::PaceFlagsGauge60(1.0f, 1.0f - 0.10f + 0.40f, 0.10f, 0.85f, true);
+      Check(std::fabs(c_scaled - (1.0f - 0.05f + 0.40f * 0.85f)) <= 1e-6f,
+            "flags CPU gauge strength scales only discrete gain and preserves half decay");
+
+      const float floor_idle = doax2::PaceFlagsGauge60(-0.01f, -0.01f, 0.015f, 1.0f, false);
+      const float floor_press =
+          doax2::PaceFlagsGauge60(-0.01f, -0.01f + 0.60f, 0.015f, 1.0f, false);
+      Check(std::fabs(floor_idle - (-0.01f)) <= 1e-6f &&
+                std::fabs(floor_press - 0.59f) <= 1e-6f,
+            "flags gauge preserves -0.01 floor clamp on idle and impulse ticks");
+    }
+
+    {
+      for (uint32_t st : {0u, 1u, 2u, 3u, 4u, 6u}) {
+        const auto plan = doax2::FlagsKeyframeEvalPlan(st, 10.5f);
+        Check(!plan.blend_active && !plan.clamp_clock_to_one,
+              "flags keyframe blender inactive outside state 5");
+      }
+      const auto clamp_plan = doax2::FlagsKeyframeEvalPlan(5u, 0.5f);
+      Check(!clamp_plan.blend_active && clamp_plan.clamp_clock_to_one,
+            "flags keyframe blender clamps state 5 clock < 1.0 preventing OOB read");
+      const auto int_plan = doax2::FlagsKeyframeEvalPlan(5u, 1.0f);
+      Check(!int_plan.blend_active && !int_plan.clamp_clock_to_one,
+            "flags keyframe blender skips blend on integer clock");
+      const auto half_plan = doax2::FlagsKeyframeEvalPlan(5u, 1.5f);
+      Check(half_plan.blend_active && std::fabs(half_plan.fraction - 0.5f) <= 1e-6f &&
+                !half_plan.clamp_clock_to_one,
+            "flags keyframe blender activates at fractional state 5 clock");
+      const auto end_plan = doax2::FlagsKeyframeEvalPlan(5u, 120.0f);
+      Check(!end_plan.blend_active && !end_plan.clamp_clock_to_one,
+            "flags keyframe blender stops at clock >= 120.0");
+    }
+
+    {
+      doax2::FlagsPayoutRollerCadence60 roller{};
+      int runs = 0;
+      for (int f = 0; f < 20; ++f) {
+        if (!roller.ShouldSkipTick(0u, 3u, 0u)) ++runs;
+      }
+      Check(runs == 10, "flags payout roller steps at exact 30-Hz cadence");
+      Check(!roller.ShouldSkipTick(0u, 3u, 0u) && !roller.ShouldSkipTick(0u, 3u, 1u),
+            "flags payout roller lets skip flag pass immediately even on held tick");
+      Check(!roller.ShouldSkipTick(3u, 3u, 0u) && !roller.ShouldSkipTick(0u, 3u, 0u),
+            "flags payout roller resets cadence when completed");
+
+      doax2::FlagsStepHold60 wait_hold{};
+      for (uint32_t init : {90u, 60u}) {
+        uint32_t cd = init;
+        int ticks = 0;
+        while (cd > 0u && ticks < 250) {
+          if (const auto pre = wait_hold.Begin(cd)) cd = *pre;
+          cd -= 1u;
+          if (const auto post = wait_hold.End(cd)) cd = *post;
+          ++ticks;
+        }
+        Check(ticks == int(init * 2u) && cd == 0u,
+              "flags payout wait countdown spans exact 2x ticks across 90 and 60 reloads");
+      }
+      uint32_t cd = 1u;
+      if (const auto pre = wait_hold.Begin(cd)) cd = *pre;
+      Check(cd == 2u, "flags payout wait pre-bumps 1 -> 2 on held frame");
+      if (const auto post = wait_hold.End(cd)) cd = *post;
+      Check(cd == 1u, "flags payout wait restores 2 -> 1 on early return");
+    }
+
+    {
+      int8_t cd = doax2::PaceFlagsFootstepCooldown(1, -15);
+      Check(cd == -30, "flags footstep cooldown doubles fresh -15 contact to -30");
+      int cooldown_ticks = 0;
+      while (cd < 0 && cooldown_ticks < 60) {
+        const int8_t before = cd;
+        cd = int8_t(cd + 1);
+        cd = doax2::PaceFlagsFootstepCooldown(before, cd);
+        ++cooldown_ticks;
+      }
+      Check(cooldown_ticks == 30 && cd == 0,
+            "flags footstep cooldown spans exact 30 ticks (0.50s) without re-arming at -15");
+      Check(doax2::PaceFlagsFootstepCooldown(0, 3) == 3,
+            "flags footstep non-contact bitmask unchanged");
+
+      const auto cfg60 = doax2::FlagsRootMotionConfig(true);
+      const auto cfg30 = doax2::FlagsRootMotionConfig(false);
+      Check(std::fabs(cfg60.min_step - 0.01f) <= 1e-6f &&
+                std::fabs(cfg60.max_step - 0.15f) <= 1e-6f &&
+                cfg60.min_steady_carry == 6u && cfg60.min_steady_spread == 4u &&
+                cfg60.spread_frames == 16u &&
+                std::fabs(cfg30.min_step - 0.02f) <= 1e-6f &&
+                std::fabs(cfg30.max_step - 0.3f) <= 1e-6f &&
+                cfg30.min_steady_carry == 3u && cfg30.min_steady_spread == 2u &&
+                cfg30.spread_frames == 8u,
+            "flags root-motion smoother config matches 60-Hz and 30-Hz thresholds");
+    }
+
+    {
+      doax2::WaterSlideStepHold60 intro_hold{false, 0u, 100u};
+      uint32_t timer = 200u;
+      int ticks = 0;
+      int flash_hits = 0;
+      int flash_tick = -1;
+      int end_hits = 0;
+      while (timer > 0u && ticks < 500) {
+        if (const auto pre = intro_hold.Begin(timer)) timer = *pre;
+        timer -= 1u;
+        if (timer == 100u) {
+          ++flash_hits;
+          flash_tick = ticks + 1;
+        }
+        if (timer == 0u) ++end_hits;
+        if (const auto post = intro_hold.End(timer)) timer = *post;
+        ++ticks;
+      }
+      Check(ticks == 400 && flash_hits == 1 && flash_tick == 200 && end_hits == 1,
+            "waterslide phase 1 intro countdown spans 400 ticks with single flash at tick 200");
+
+      doax2::WaterSlideStepHold60 ready_hold{false, 0u, ~0u};
+      timer = 90u;
+      ticks = 0;
+      end_hits = 0;
+      while (timer > 0u && ticks < 250) {
+        if (const auto pre = ready_hold.Begin(timer)) timer = *pre;
+        timer -= 1u;
+        if (timer == 0u) ++end_hits;
+        if (const auto post = ready_hold.End(timer)) timer = *post;
+        ++ticks;
+      }
+      Check(ticks == 180 && end_hits == 1,
+            "waterslide phase 2 ready countdown spans 180 ticks");
+
+      doax2::WaterSlideStepHold60 drop_hold{false, 0u, 15u};
+      timer = 60u;
+      ticks = 0;
+      int fade_hits = 0;
+      int fade_tick = -1;
+      end_hits = 0;
+      while (timer > 0u && ticks < 200) {
+        if (const auto pre = drop_hold.Begin(timer)) timer = *pre;
+        timer -= 1u;
+        if (timer == 15u) {
+          ++fade_hits;
+          fade_tick = ticks + 1;
+        }
+        if (timer == 0u) ++end_hits;
+        if (const auto post = drop_hold.End(timer)) timer = *post;
+        ++ticks;
+      }
+      Check(ticks == 120 && fade_hits == 1 && fade_tick == 90 && end_hits == 1,
+            "waterslide phase 4 wipeout countdown spans 120 ticks with single fade at tick 90");
+
+      doax2::WaterSlideStepHold60 payout_hold{false, 0u, ~0u};
+      for (uint32_t init : {90u, 60u}) {
+        uint32_t cd = init;
+        int cd_ticks = 0;
+        while (cd > 0u && cd_ticks < 250) {
+          if (const auto pre = payout_hold.Begin(cd)) cd = *pre;
+          cd -= 1u;
+          if (const auto post = payout_hold.End(cd)) cd = *post;
+          ++cd_ticks;
+        }
+        Check(cd_ticks == int(init * 2u) && cd == 0u,
+              "waterslide phase 7 payout wait holds exact 2x ticks across 90 and 60 reloads");
+      }
+      uint32_t early = 1u;
+      if (const auto pre = payout_hold.Begin(early)) early = *pre;
+      Check(early == 2u, "waterslide countdown pre-bumps 1 to 2 on held frame");
+      if (const auto post = payout_hold.End(early)) early = *post;
+      Check(early == 1u, "waterslide countdown restores 2 to 1 on early return");
+
+      doax2::WaterSlideStepHold60 exit_hold{true, 15u, ~0u};
+      uint32_t up = 0u;
+      int up_ticks = 0;
+      int exit_hits = 0;
+      while (up < 15u && up_ticks < 60) {
+        if (const auto pre = exit_hold.Begin(up)) up = *pre;
+        up += 1u;
+        if (up >= 15u) ++exit_hits;
+        if (const auto post = exit_hold.End(up)) up = *post;
+        ++up_ticks;
+      }
+      Check(up_ticks == 30 && up == 15u && exit_hits == 1,
+            "waterslide phase 7 exit count-up spans exact 30 ticks with single exit trigger");
+
+      doax2::WaterSlideStepHold60 cut_hold{false, 0u, ~0u};
+      uint32_t cut = 8u;
+      for (int i = 0; i < 4; ++i) {
+        if (const auto pre = cut_hold.Begin(cut)) cut = *pre;
+        cut -= 1u;
+        if (const auto post = cut_hold.End(cut)) cut = *post;
+      }
+      Check(cut == 6u, "waterslide camera cut blend ticks down to 6 after 4 frames");
+      if (const auto pre = cut_hold.Begin(cut)) cut = *pre;
+      cut = 8u;
+      Check(!cut_hold.End(cut).has_value(),
+            "waterslide camera cut blend reset on hold frame is preserved");
+      int cut_ticks = 0;
+      while (cut > 0u && cut_ticks < 40) {
+        if (const auto pre = cut_hold.Begin(cut)) cut = *pre;
+        cut -= 1u;
+        if (const auto post = cut_hold.End(cut)) cut = *post;
+        ++cut_ticks;
+      }
+      Check(cut_ticks == 16 && cut == 0u,
+            "waterslide camera cut blend spans exact 16 frames after cut reset");
+
+      doax2::WaterSlideStepHold60 voice_hold{false, 0u, ~0u};
+      uint32_t voice_cd = 0u;
+      Check(!voice_hold.Begin(voice_cd).has_value(),
+            "waterslide audio voice cooldown passes through at 0");
+      voice_cd = 29u;
+      Check(!voice_hold.End(voice_cd).has_value(),
+            "waterslide audio voice cooldown preserves fresh 29 reload from 0");
+      int voice_ticks = 0;
+      while (voice_cd > 0u && voice_ticks < 100) {
+        if (const auto pre = voice_hold.Begin(voice_cd)) voice_cd = *pre;
+        voice_cd -= 1u;
+        if (const auto post = voice_hold.End(voice_cd)) voice_cd = *post;
+        ++voice_ticks;
+      }
+      Check(voice_ticks == 58 && voice_cd == 0u,
+            "waterslide audio voice cooldown spans 58 ticks after initial 30->29 trigger");
+    }
+
+    {
+      doax2::WaterSlideHalfRateGate gate{};
+      Check(gate.ShouldRun(10u) && !gate.ShouldRun(11u) &&
+                gate.ShouldRun(12u) && !gate.ShouldRun(13u),
+            "waterslide half-rate gate alternates run/skip on consecutive frames");
+      Check(gate.ShouldRun(20u),
+            "waterslide half-rate gate resets to run after frame gap");
+
+      doax2::WaterSlidePadEdgeLatch latch{};
+      latch.Latch(0xFFF00004u);
+      Check(latch.Pending() == 0x00000004u,
+            "waterslide pad latch masks directional edge bits only");
+      Check(latch.ApplyForSim(0u) == 0x00040004u && latch.Pending() == 0u,
+            "waterslide pad latch promotes D-pad edge to analog nibble and clears");
+      latch.Latch(0x00080000u);
+      Check(latch.ApplyForSim(0x00000010u) == 0x00080018u && latch.Pending() == 0u,
+            "waterslide pad latch promotes analog stick edge to D-pad nibble without dropping current bits");
+    }
+
+    {
+      doax2::WaterSlidePoseInterpolator interp{};
+      auto make_pose = [](float s, float yaw, uint8_t on_slide, uint16_t anim_a) {
+        doax2::WaterSlidePoseSnapshot p{};
+        p.on_slide = on_slide;
+        p.anim_a = anim_a;
+        p.anim_b = doax2::kWaterSlideAnimNone;
+        p.track_s = s;
+        p.track_t = s * 0.25f;
+        p.player_pos = {s, s * 0.5f, -s};
+        p.player_rot = {0.0f, yaw, 0.0f};
+        p.player_pose = {s * 2.0f, 0.0f, 0.0f};
+        p.phys_pos = {s, 0.0f, 0.0f};
+        p.phys_up = {0.0f, 1.0f, 0.0f};
+        p.phys_fwd = {1.0f, 0.0f, 0.0f};
+        p.phys_rot = {0.0f, yaw, 0.0f};
+        p.char_pos = {s, 0.1f, 0.0f};
+        p.char_up = {0.0f, 1.0f, 0.0f};
+        p.char_fwd = {1.0f, 0.0f, 0.0f};
+        p.char_rot = {0.0f, yaw, 0.0f};
+        return p;
+      };
+
+      std::array<float, 6> timeline{};
+      interp.OnSimStep(make_pose(0.0f, 0.0f, 1u, doax2::kWaterSlideAnimLeanFront));
+      Check(!interp.CanInterpolate(),
+            "waterslide interpolator requires two samples before midpointing");
+      timeline[0] = interp.Current().track_s;
+      interp.OnSimStep(make_pose(1.0f, 0.2f, 1u, doax2::kWaterSlideAnimLeanFront));
+      Check(interp.CanInterpolate(), "waterslide interpolator active on second valid step");
+      timeline[1] = interp.Midpoint().track_s;
+      timeline[2] = interp.Current().track_s;
+      interp.OnSimStep(make_pose(2.0f, 0.4f, 1u, doax2::kWaterSlideAnimLeanFront));
+      timeline[3] = interp.Midpoint().track_s;
+      timeline[4] = interp.Current().track_s;
+      interp.OnSimStep(make_pose(3.0f, 0.6f, 1u, doax2::kWaterSlideAnimLeanFront));
+      timeline[5] = interp.Midpoint().track_s;
+      Check(std::fabs(timeline[0] - 0.0f) <= 1e-6f &&
+                std::fabs(timeline[1] - 0.5f) <= 1e-6f &&
+                std::fabs(timeline[2] - 1.0f) <= 1e-6f &&
+                std::fabs(timeline[3] - 1.5f) <= 1e-6f &&
+                std::fabs(timeline[4] - 2.0f) <= 1e-6f &&
+                std::fabs(timeline[5] - 2.5f) <= 1e-6f,
+            "waterslide pose interpolator outputs strictly monotonic 0.5, 1.0, 1.5, 2.0, 2.5 sequence");
+
+      doax2::WaterSlidePoseInterpolator wrap_interp{};
+      auto a = make_pose(10.0f, 3.0f, 1u, doax2::kWaterSlideAnimLeanFront);
+      auto b = make_pose(11.0f, -3.0f, 1u, doax2::kWaterSlideAnimLeanFront);
+      a.phys_up = {1.0f, 0.0f, 0.0f};
+      b.phys_up = {0.0f, 1.0f, 0.0f};
+      wrap_interp.OnSimStep(a);
+      wrap_interp.OnSimStep(b);
+      const auto mid = wrap_interp.Midpoint();
+      const float expected_yaw = 3.0f + 0.5f * doax2::WrapWaterSlideAngleDelta(-6.0f);
+      Check(std::fabs(mid.player_rot[1] - expected_yaw) <= 1e-5f &&
+                std::fabs(std::fabs(mid.player_rot[1]) - std::numbers::pi_v<float>) < 0.05f,
+            "waterslide Euler midpoint takes shortest arc across +-pi");
+      const float up_len = std::sqrt(mid.phys_up[0] * mid.phys_up[0] +
+                                     mid.phys_up[1] * mid.phys_up[1] +
+                                     mid.phys_up[2] * mid.phys_up[2]);
+      Check(std::fabs(up_len - 1.0f) <= 1e-5f,
+            "waterslide vector midpoint renormalizes up/fwd basis vectors");
+
+      auto air = make_pose(12.0f, -2.9f, 0u, doax2::kWaterSlideAnimLeanFront);
+      wrap_interp.OnSimStep(air);
+      Check(!wrap_interp.CanInterpolate(),
+            "waterslide interpolator rejects on_slide discontinuity");
+
+      doax2::WaterSlidePoseInterpolator jump_interp{};
+      jump_interp.OnSimStep(make_pose(10.0f, 0.0f, 1u, doax2::kWaterSlideAnimLeanFront));
+      jump_interp.OnSimStep(make_pose(16.0f, 0.0f, 1u, doax2::kWaterSlideAnimLeanFront));
+      Check(!jump_interp.CanInterpolate(),
+            "waterslide interpolator rejects track discontinuity >= 5.0");
+
+      doax2::WaterSlidePoseInterpolator anim_interp{};
+      auto p1 = make_pose(1.0f, 0.0f, 1u, doax2::kWaterSlideAnimLeanFront);
+      auto p2 = make_pose(2.0f, 0.0f, 1u, doax2::kWaterSlideAnimLeanBack);
+      p1.player_pose = {10.0f, 0.0f, 0.0f};
+      p2.player_pose = {2.0f, 0.0f, 0.0f};
+      anim_interp.OnSimStep(p1);
+      anim_interp.OnSimStep(p2);
+      const auto anim_mid = anim_interp.Midpoint();
+      Check(std::fabs(anim_mid.track_s - 1.5f) <= 1e-6f &&
+                std::fabs(anim_mid.player_pose[0] - 2.0f) <= 1e-6f,
+            "waterslide interpolator preserves exact pose frame on anim quadrant change");
+    }
+
+    {
+      const auto tumble = doax2::ScalePhase4TumbleDelta({0.1f, 0.0f, 3.1f},
+                                                        {0.2f, 0.0f, -3.0831853f});
+      Check(tumble.has_value() && std::fabs((*tumble)[0] - 0.15f) <= 1e-5f &&
+                std::fabs((*tumble)[1]) <= 1e-6f &&
+                std::fabs((*tumble)[2] - 3.15f) <= 1e-4f,
+            "waterslide phase 4 tumble halver halves small spin deltas including +-pi wrap");
+      Check(!doax2::ScalePhase4TumbleDelta({0.1f, 0.2f, 0.3f}, {0.1f, 0.2f, 0.3f}).has_value(),
+            "waterslide phase 4 tumble halver ignores unchanged rotation");
+
+      auto sim_native_lean = [](const doax2::WaterSlideLeanPose& cur, float tx, float tz) {
+        const auto vc = doax2::DecodeWaterSlideLeanVec(cur);
+        const float nx = vc[0] + 0.2f * (tx - vc[0]);
+        const float nz = vc[1] + 0.2f * (tz - vc[1]);
+        const float len = std::hypot(nx, nz);
+        doax2::WaterSlideLeanPose out{};
+        out.magnitude = len;
+        if (std::fabs(nx) <= 1e-6f) {
+          out.anim_a = (nz >= 0.0f) ? doax2::kWaterSlideAnimLeanFront : doax2::kWaterSlideAnimLeanBack;
+          out.anim_b = doax2::kWaterSlideAnimNone;
+          out.flag_a = 1u;
+          out.frame_a = 30.0f * len;
+          out.blend = 0.0f;
+        } else {
+          out.anim_a = (nz >= 0.0f) ? doax2::kWaterSlideAnimLeanFront : doax2::kWaterSlideAnimLeanBack;
+          out.anim_b = (nx >= 0.0f) ? doax2::kWaterSlideAnimLeanRight : doax2::kWaterSlideAnimLeanLeft;
+          out.flag_a = 2u;
+          out.flag_b = 2u;
+          out.frame_a = 30.0f * len;
+          out.frame_b = 30.0f * len;
+          out.blend = std::atan2(std::fabs(nx), std::fabs(nz)) * (2.0f / std::numbers::pi_v<float>);
+        }
+        return out;
+      };
+      doax2::WaterSlideLeanPose lean{};
+      lean.magnitude = 0.0f;
+      lean.anim_a = doax2::kWaterSlideAnimIdle;
+      lean.anim_b = doax2::kWaterSlideAnimNone;
+      const auto ref30 = sim_native_lean(lean, 0.0f, 1.0f);
+      auto step1_raw = sim_native_lean(lean, 0.0f, 1.0f);
+      const auto step1 = doax2::ScalePhase4LeanLerp(lean, step1_raw);
+      Check(step1.has_value(), "waterslide phase 4 lean scaler active on first 60-Hz step");
+      auto step2_raw = sim_native_lean(*step1, 0.0f, 1.0f);
+      const auto step2 = doax2::ScalePhase4LeanLerp(*step1, step2_raw);
+      Check(step2.has_value() &&
+                std::fabs(step2->magnitude - ref30.magnitude) <= 1e-5f &&
+                std::fabs(step2->frame_a - ref30.frame_a) <= 1e-4f,
+            "waterslide phase 4 two 60-Hz lean steps match one 30-Hz 0.2 lerp");
+
+      doax2::WaterSlideLeanPose diag{};
+      diag.magnitude = 0.5f;
+      diag.anim_a = doax2::kWaterSlideAnimLeanFront;
+      diag.anim_b = doax2::kWaterSlideAnimLeanRight;
+      diag.flag_a = 2u;
+      diag.flag_b = 2u;
+      diag.frame_a = 15.0f;
+      diag.frame_b = 15.0f;
+      diag.blend = std::atan2(0.3f, 0.4f) * (2.0f / std::numbers::pi_v<float>);
+      const auto diag30 = sim_native_lean(diag, 0.0f, 1.0f);
+      const auto d1 = doax2::ScalePhase4LeanLerp(diag, sim_native_lean(diag, 0.0f, 1.0f));
+      Check(d1.has_value(), "waterslide phase 4 2D diagonal lean step 1 succeeds");
+      const auto d2 = doax2::ScalePhase4LeanLerp(*d1, sim_native_lean(*d1, 0.0f, 1.0f));
+      Check(d2.has_value() &&
+                std::fabs(d2->magnitude - diag30.magnitude) <= 1e-5f &&
+                std::fabs(d2->blend - diag30.blend) <= 1e-5f,
+            "waterslide phase 4 two 60-Hz 2D diagonal lean steps match one 30-Hz step");
+    }
+
+    {
+      const auto uv1 = doax2::HalveWrappedUnitScroll(0.500f, 0.498f);
+      Check(uv1.has_value() && std::fabs(*uv1 - 0.499f) <= 1e-6f,
+            "waterslide chute UV scroll halves normal decrement");
+      const auto uv_wrap1 = doax2::HalveWrappedUnitScroll(0.001f, 0.999f);
+      Check(uv_wrap1.has_value() && std::fabs(*uv_wrap1 - 0.0f) <= 1e-6f,
+            "waterslide chute UV scroll halves wraparound to 0.0");
+      const auto uv_wrap2 = doax2::HalveWrappedUnitScroll(0.000f, 0.998f);
+      Check(uv_wrap2.has_value() && std::fabs(*uv_wrap2 - 0.999f) <= 1e-6f,
+            "waterslide chute UV scroll halves wraparound from 0.0 to 0.999");
+      Check(!doax2::HalveWrappedUnitScroll(0.1f, 0.5f).has_value(),
+            "waterslide chute UV scroll ignores large discontinuity");
+
+      doax2::WaterSlideCausticsHold60 caustics{};
+      uint32_t idx = 0u;
+      int advances = 0;
+      for (int f = 0; f < 80; ++f) {
+        const uint32_t before = idx;
+        idx = (idx + 1u) % 40u;
+        if (const auto held = caustics.Pace(before, idx)) {
+          idx = *held;
+        } else {
+          ++advances;
+        }
+      }
+      Check(advances == 40 && idx == 0u,
+            "waterslide caustics index advances 40 times in 80 60-Hz ticks");
+
+      Check(doax2::ScaleAudioFadeFrames60(0u) == 0u &&
+                doax2::ScaleAudioFadeFrames60(5u) == 10u &&
+                doax2::ScaleAudioFadeFrames60(15u) == 30u &&
+                doax2::ScaleAudioFadeFrames60(0x4000u) == 0x4000u,
+            "waterslide audio fade duration doubler scales 5->10 and 15->30 safely");
+    }
   }
   return 0;
 }

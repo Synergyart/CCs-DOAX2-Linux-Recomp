@@ -18,6 +18,10 @@
 #include "doax2_native60_volleyball_gameplay.h"
 #include "doax2_native60_volleyball_fx.h"
 #include "doax2_native60_tugofwar.h"
+#include "doax2_native60_buttbattle.h"
+#include "doax2_native60_poolhopping.h"
+#include "doax2_native60_flags.h"
+#include "doax2_native60_waterslide.h"
 #include "doax2_d3d_trace.h"
 #include "doax2_census.h"
 #include "doax2_fmv_skip.h"
@@ -104,8 +108,7 @@ REXCVAR_DEFINE_BOOL(doax2_native60_preview_motion_half, false, "DOAX2",
                     "Experimental: halve verified title-preview motion-track phase and remaining-time steps")
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
-// 0.85 chosen by the user as balanced at 60 FPS (2026-10-01).
-REXCVAR_DEFINE_DOUBLE(doax2_native60_flags_cpu_strength, 0.85, "DOAX2",
+REXCVAR_DEFINE_DOUBLE(doax2_native60_flags_cpu_strength, 1.0, "DOAX2",
                       "Beach Flags (60 Hz mode): scale of the CPU runner's per-update gauge gain (1 = original)")
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 REXCVAR_DEFINE_DOUBLE(doax2_volley_serve_press_delay, 0.0, "DOAX2",
@@ -206,6 +209,50 @@ inline bool Native60TugOfWarActive(uint8_t* base) {
   const uint64_t last = native60_tug_frame.load(std::memory_order_relaxed);
   return last != ~0ull && Doax2EngineFrameCount() - last <= 2u;
 }
+inline std::atomic<uint64_t> native60_butt_frame{~0ull};
+inline void Native60MarkButtBattleFrame() {
+  native60_butt_frame.store(Doax2EngineFrameCount(), std::memory_order_relaxed);
+}
+inline bool Native60ButtBattleActive(uint8_t* base) {
+  if (REX_LOAD_U32(0x834204BCu) == 0u || REX_LOAD_U32(0x833B7454u) != 5u ||
+      REX_LOAD_U32(0x83CAF200u) == 0u)
+    return false;
+  const uint64_t last = native60_butt_frame.load(std::memory_order_relaxed);
+  return last != ~0ull && Doax2EngineFrameCount() - last <= 2u;
+}
+inline std::atomic<uint64_t> native60_poolhop_frame{~0ull};
+inline void Native60MarkPoolHoppingFrame() {
+  native60_poolhop_frame.store(Doax2EngineFrameCount(), std::memory_order_relaxed);
+}
+inline bool Native60PoolHoppingActive(uint8_t* base) {
+  if (REX_LOAD_U32(0x834204BCu) == 0u || REX_LOAD_U32(0x833B7454u) != 2u ||
+      REX_LOAD_U32(0x8395759Cu) == 0u)
+    return false;
+  const uint64_t last = native60_poolhop_frame.load(std::memory_order_relaxed);
+  return last != ~0ull && Doax2EngineFrameCount() - last <= 2u;
+}
+inline std::atomic<uint64_t> native60_flags_frame{~0ull};
+inline void Native60MarkBeachFlagsFrame() {
+  native60_flags_frame.store(Doax2EngineFrameCount(), std::memory_order_relaxed);
+}
+inline bool Native60BeachFlagsActive(uint8_t* base) {
+  if (REX_LOAD_U32(0x834204BCu) == 0u || REX_LOAD_U32(0x833B7454u) != 6u ||
+      REX_LOAD_U32(doax2::kFlagsActiveFlagAddr) == 0u)
+    return false;
+  const uint64_t last = native60_flags_frame.load(std::memory_order_relaxed);
+  return last != ~0ull && Doax2EngineFrameCount() - last <= 2u;
+}
+inline std::atomic<uint64_t> native60_slide_frame{~0ull};
+inline void Native60MarkWaterSlideFrame() {
+  native60_slide_frame.store(Doax2EngineFrameCount(), std::memory_order_relaxed);
+}
+inline bool Native60WaterSlideActive(uint8_t* base) {
+  if (REX_LOAD_U32(doax2::kWaterSlideActiveFlagAddr) == 0u ||
+      REX_LOAD_U32(doax2::kWaterSlideMinigameIdAddr) != doax2::kWaterSlideMinigameId)
+    return false;
+  const uint64_t last = native60_slide_frame.load(std::memory_order_relaxed);
+  return last != ~0ull && Doax2EngineFrameCount() - last <= 2u;
+}
 inline bool Native60IntroBisectSkip(uint8_t* base, int group);
 inline bool Native60ScriptFibersThrottled() {
   if (!REXCVAR_GET(doax2_native60_script_fibers_30hz) ||
@@ -214,8 +261,6 @@ inline bool Native60ScriptFibersThrottled() {
   const uint64_t last = native60_minigame_frame.load(std::memory_order_relaxed);
   return last != ~0ull && Doax2EngineFrameCount() - last <= 2;
 }
-// True while a throttled script fiber runs; per-update corrections must not
-// be applied again there (the fiber itself already runs at 30 Hz).
 inline bool Native60InScriptFiber(uint8_t* base) {
   if (!Native60ScriptFibersThrottled()) return false;
   const int32_t slot = int32_t(REX_LOAD_U32(kNative60FiberCurrent));
@@ -227,10 +272,29 @@ inline bool Native60VolleyScaled(uint8_t* base) {
 }
 inline bool Native60VolleyCameraScaled(uint8_t* base) {
   return Native60VolleyScaled(base) &&
-         (Native60VolleyballActive(base) || Native60TugOfWarActive(base));
+         (Native60VolleyballActive(base) || Native60TugOfWarActive(base) ||
+          Native60ButtBattleActive(base) || Native60PoolHoppingActive(base) ||
+          Native60BeachFlagsActive(base) || Native60WaterSlideActive(base));
 }
 inline bool Native60TugScaled(uint8_t* base) {
   return Native60VolleyScaled(base) && Native60TugOfWarActive(base);
+}
+inline bool Native60ButtBattleScaled(uint8_t* base) {
+  return Native60VolleyScaled(base) && Native60ButtBattleActive(base);
+}
+inline bool Native60PoolHoppingScaled(uint8_t* base) {
+  return Native60VolleyScaled(base) && Native60PoolHoppingActive(base);
+}
+inline bool Native60BeachFlagsScaled(uint8_t* base) {
+  return Native60VolleyScaled(base) && Native60BeachFlagsActive(base);
+}
+inline bool Native60WaterSlideScaled(uint8_t* base) {
+  return Native60VolleyScaled(base) && Native60WaterSlideActive(base);
+}
+inline bool Native60PoolsideScaled(uint8_t* base) {
+  return Native60TugScaled(base) || Native60ButtBattleScaled(base) ||
+         Native60PoolHoppingScaled(base) || Native60BeachFlagsScaled(base) ||
+         Native60WaterSlideScaled(base);
 }
 // Diagnostic: log once which fiber slot a corrected function runs in.
 inline void Native60NoteFiberContext(uint8_t* base, const char* site) {
@@ -612,18 +676,22 @@ class Native60KeyframeStepScope {
 REX_EXTERN(__imp__sub_82631818);
 REX_EXTERN(__imp__sub_82643028);
 REX_EXTERN(__imp__sub_826A4E00);
-REX_EXTERN(__imp__sub_826A4AB8);
 REX_EXTERN(__imp__sub_826A4CF0);
 REX_EXTERN(__imp__sub_826A4288);
 REX_EXTERN(__imp__sub_825F83D0);
-REX_EXTERN(__imp__sub_826F42B0);
-REX_EXTERN(__imp__sub_826F43F0);
-REX_EXTERN(__imp__sub_826F4518);
-REX_EXTERN(__imp__sub_826F4650);
-REX_EXTERN(__imp__sub_826F46C8);
 REX_EXTERN(__imp__sub_826A4800);
 REX_EXTERN(__imp__sub_826A75A8);
 REX_EXTERN(__imp__sub_826A7C70);
+REX_EXTERN(__imp__sub_826A3550);
+REX_EXTERN(__imp__sub_826A39D8);
+REX_EXTERN(__imp__sub_826A69A8);
+REX_EXTERN(__imp__sub_826A99C8);
+REX_EXTERN(__imp__sub_825F4BD8);
+REX_EXTERN(__imp__sub_8262B080);
+REX_EXTERN(__imp__sub_826AA728);
+REX_EXTERN(__imp__sub_82668EB0);
+REX_EXTERN(__imp__sub_82431348);
+REX_EXTERN(sub_82672C20);
 REX_EXTERN(__imp__sub_82633FE0);
 REX_EXTERN(__imp__sub_82630458);
 REX_EXTERN(__imp__sub_825153A0);
@@ -1819,746 +1887,497 @@ void Native60JetIntroDump(uint8_t* base) {
       samples[b].push_back(REX_LOAD_U32(blocks[b].address + offset));
   ++collected;
 }
-// Water slide dump (diagnostics): sub_826A4E00 is the slide update (r3 =
-// manager, +8 counts calls; slide state 0x83957D00). While it runs, the
-// manager and the state block are sampled 30 times per second at both rates
-// (every other call at 60 Hz); when the calls stop (or after 40 s) every word
-// that changed is logged as a series to compare 60 vs 30 FPS.
-struct Native60SlideDump {
-  struct Block { const char* name; uint32_t address; uint32_t bytes; };
-  std::vector<Block> blocks;
-  std::vector<std::vector<uint32_t>> samples;
-  uint32_t collected = 0, calls = 0, idle_updates = 0;
-  bool active = false, done = false;
-};
-Native60SlideDump native60_slide_dump;
+namespace native60_waterslide {
+inline doax2::WaterSlideStepHold60 phase1_timer_hold{false, 0u, 100u};
+inline doax2::WaterSlideStepHold60 phase2_timer_hold{false, 0u, ~0u};
+inline doax2::WaterSlideStepHold60 phase4_timer_hold{false, 0u, 15u};
+inline doax2::WaterSlideStepHold60 phase7_payout_wait_hold{false, 0u, ~0u};
+inline doax2::WaterSlideStepHold60 phase7_exit_timer_hold{true, 15u, ~0u};
+inline doax2::WaterSlideStepHold60 audio_voice_cooldown_hold{false, 0u, ~0u};
+inline doax2::WaterSlideStepHold60 cam_cut_blend_hold{false, 0u, ~0u};
+inline doax2::WaterSlideHalfRateGate phase3_sim_gate{};
+inline doax2::WaterSlideHalfRateGate fx_spawn_gate{};
+inline doax2::WaterSlideHalfRateGate ripple_sim_gate{};
+inline doax2::WaterSlidePadEdgeLatch pad_edge_latch{};
+inline doax2::WaterSlidePoseInterpolator pose_interp{};
+inline doax2::WaterSlideCausticsHold60 caustics_hold{};
+inline uint64_t phase3_sim_frame = ~0ull;
+inline bool phase3_sim_ran_this_call = false;
 
-void Native60SlideDumpWrite(Native60SlideDump& dump, uint8_t* base) {
-  dump.active = false;
-  REXLOG_INFO("DOAX2 native60 slide dump: {} samples over {} calls", dump.collected, dump.calls);
-  for (size_t b = 0; b < dump.blocks.size(); ++b) {
-    const uint32_t words = dump.blocks[b].bytes / 4;
-    for (uint32_t w = 0; w < words; ++w) {
-      bool changed = false, is_float = true;
-      for (uint32_t i = 0; i < dump.collected; ++i) {
-        const uint32_t v = dump.samples[b][i * words + w];
-        if (i && v != dump.samples[b][(i - 1) * words + w]) changed = true;
-        const float f = std::bit_cast<float>(v);
-        if (!std::isfinite(f) || (v && std::fabs(f) < 1e-6f) || std::fabs(f) > 1e6f) is_float = false;
-      }
-      if (!changed) continue;
-      std::string line;
-      for (uint32_t i = 0; i < dump.collected; ++i) {
-        const uint32_t v = dump.samples[b][i * words + w];
-        line += is_float ? fmt::format(" {:.6g}", std::bit_cast<float>(v)) : fmt::format(" {:08X}", v);
-      }
-      REXLOG_INFO("DOAX2 native60 slide {}+{}:{}", dump.blocks[b].name, w * 4, line);
-    }
-  }
-  dump.collected = 0;
-  dump.calls = 0;
+inline float LoadFloat(uint8_t* base, uint32_t addr) {
+  return std::bit_cast<float>(REX_LOAD_U32(addr));
 }
 
-void Native60SlideDumpSample(uint8_t* base, uint32_t manager) {
-  if (!REXCVAR_GET(doax2_native60_counter_scan)) return;
-  auto& dump = native60_slide_dump;
-  if (dump.done) return;
-  dump.idle_updates = 0;
-  if (!dump.active) {
-    dump.active = true;
-    dump.blocks = {{"mgr", manager, 0x200}, {"state", 0x83957D00, 0x400}, {"player0", 0x833B8520, 152}};
-    dump.samples.assign(dump.blocks.size(), {});
-    REXLOG_INFO("DOAX2 native60 slide dump start: manager={:08X}", manager);
-  }
-  // Sampled once per slide simulation step (the step runs at 30 Hz at both
-  // rates once it is paced, see the sub_826A4E00 hook).
-  ++dump.calls;
-  for (size_t b = 0; b < dump.blocks.size(); ++b)
-    for (uint32_t offset = 0; offset < dump.blocks[b].bytes; offset += 4)
-      dump.samples[b].push_back(REX_LOAD_U32(dump.blocks[b].address + offset));
-  if (++dump.collected >= 1200) Native60SlideDumpWrite(dump, base);
+inline void StoreFloat(uint8_t* base, uint32_t addr, float value) {
+  REX_STORE_U32(addr, std::bit_cast<uint32_t>(value));
 }
 
-// Called every update: writes the dump once the slide update stops running.
-void Native60SlideDumpTick(uint8_t* base) {
-  auto& dump = native60_slide_dump;
-  if (!dump.active || dump.done) return;
-  if (++dump.idle_updates >= 30) Native60SlideDumpWrite(dump, base);
+inline std::array<float, 3> LoadVec3(uint8_t* base, uint32_t addr) {
+  return {LoadFloat(base, addr), LoadFloat(base, addr + 4u), LoadFloat(base, addr + 8u)};
 }
 
-// Water slide pacing: the whole slide simulation (physics, input, timers,
-// fail checks) advances a fixed step per call, so at 60 Hz it ran twice as
-// fast. Run it on alternate updates (30 Hz, the original rate). Motion stays
-// smooth: on a simulation update the render-facing values (player 0 transform
-// and the slide state block) show the midpoint between the previous and the
-// new step; on the following update the exact simulated values are restored
-// before anything simulates again.
-// Pool Slide session: from the setup call (sub_826A4AB8) until the slide
-// phases (state 2 sub_826A4CF0, state 3 sub_826A4E00) stop being called.
-uint64_t native60_slide_session_start = 0, native60_slide_last_call = 0;
-bool native60_slide_session = false;
-inline void Native60SlideNoteCall(const char* phase) {
-  const uint64_t frame = Doax2EngineFrameCount();
-  if (!native60_slide_session) {
-    native60_slide_session = true;
-    native60_slide_session_start = frame;
-  }
-  static const char* last_phase = nullptr;
-  if (phase != last_phase) {
-    last_phase = phase;
-    REXLOG_INFO("DOAX2 native60 slide phase {} at engine_frame={}", phase, frame);
-  }
-  native60_slide_last_call = frame;
-}
-// Pool Slide main dispatcher (sub_826A4288) ran this or the previous update.
-uint64_t native60_slide_main_frame = ~0ull;
-// True while Pool Slide runs (camera shot pacing gate).
-inline bool Native60SlideActive() {
-  return native60_slide_main_frame != ~0ull &&
-         Doax2EngineFrameCount() - native60_slide_main_frame <= 2;
-}
-// F7 cycles the in-between smoothing: 0 player + slide state, 1 player only,
-// 2 off (diagnostics for splash hitching / sound).
-int native60_slide_smoothing = 0;
-// Experimental bisect: one mode per slide session from smoothing_mode.txt.
-std::vector<int> native60_slide_mode_list;
-uint32_t native60_slide_mode_session = 0;
-inline void Native60SlideNextSessionMode() {
-  if (native60_slide_mode_list.empty()) return;
-  const size_t i = std::min<size_t>(native60_slide_mode_session, native60_slide_mode_list.size() - 1);
-  native60_slide_smoothing = native60_slide_mode_list[i];
-  REXLOG_INFO("DOAX2 native60 slide run {} smoothing mode {}", native60_slide_mode_session + 1, native60_slide_smoothing);
-  ++native60_slide_mode_session;
-}
-inline int Native60SlideSmoothing() {
-  if (!REXCVAR_GET(doax2_native60_counter_scan) && !REXCVAR_GET(doax2_native60_dev_keys))
-    return native60_slide_smoothing;
-  // Experimental: starting mode from out/game/smoothing_mode.txt (bisect runs
-  // without having to press F7 before the minigame).
-  static bool mode_file_read = false;
-  if (!mode_file_read) {
-    mode_file_read = true;
-    if (FILE* f = std::fopen("out/game/smoothing_mode.txt", "r")) {
-      int mode = 0;
-      while (std::fscanf(f, "%d", &mode) == 1)
-        if ((mode >= 0 && mode <= 5) || (mode >= 10 && mode <= 21) || (mode >= 100 && mode <= 32867))
-          native60_slide_mode_list.push_back(mode);
-      std::fclose(f);
-      if (!native60_slide_mode_list.empty()) native60_slide_smoothing = native60_slide_mode_list[0];
-      REXLOG_INFO("DOAX2 native60 slide smoothing modes from file: {} (first {})", native60_slide_mode_list.size(),
-                  native60_slide_smoothing);
-    }
-  }
-  return native60_slide_smoothing;
+inline void StoreVec3(uint8_t* base, uint32_t addr, const std::array<float, 3>& v) {
+  StoreFloat(base, addr, v[0]);
+  StoreFloat(base, addr + 4u, v[1]);
+  StoreFloat(base, addr + 8u, v[2]);
 }
 
-uint64_t native60_slide_sim_frame = ~0ull;
-uint64_t native60_slide_results_frame = ~0ull;
-uint64_t native60_slide_end_frame = ~0ull;
-uint64_t native60_slide_step_frame = ~0ull;
-
-struct Native60SlidePacing {
-  static constexpr uint32_t kPlayer = 0x833B8520, kState = 0x83957D00;
-  static constexpr uint32_t kPlayerFirst = 12, kPlayerEnd = 44, kStateBytes = 0x400;
-  std::array<uint32_t, (kPlayerEnd - kPlayerFirst) / 4> player_new{};
-  std::array<uint32_t, kStateBytes / 4> state_new{};
-  uint64_t last_frame = 0;
-  bool odd = false, have_new = false, state_restore = false;
-  std::vector<std::pair<uint32_t, uint32_t>> auto_ranges;
-  std::vector<uint32_t> auto_new;
-  bool auto_restore = false;
-  // Only words this smoothing wrote get the exact value back, and only while
-  // they still hold the midpoint: restoring every listed word (73 KB incl.
-  // the skeleton region) overwrote what other game code updated on the
-  // in-between update - no splashes, model flicker (logs 455-458).
-  std::vector<uint32_t> auto_shown;
-  std::vector<uint8_t> auto_written;
-  bool midpoint_active = false;  // midpoints shown, in-between restore pending
-  std::vector<uint8_t> auto_changed_prev;
-};
-Native60SlidePacing native60_slide_pacing;
-
-inline bool Native60InterpolatableFloat(uint32_t a, uint32_t b) {
-  const float fa = std::bit_cast<float>(a), fb = std::bit_cast<float>(b);
-  auto plain = [](uint32_t v, float f) {
-    return std::isfinite(f) && (v == 0 || (std::fabs(f) > 1e-6f && std::fabs(f) < 1e6f));
+inline doax2::WaterSlidePoseSnapshot SnapshotPose(uint8_t* base) {
+  doax2::WaterSlidePoseSnapshot p{};
+  p.on_slide = REX_LOAD_U8(doax2::kWaterSlideStateAddr + doax2::kWaterSlideStateOnSlideOffset);
+  p.anim_a = REX_LOAD_U16(doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerAnimAOffset);
+  p.anim_b = REX_LOAD_U16(doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerAnimBOffset);
+  p.track_s = LoadFloat(base, doax2::kWaterSlideStateAddr + doax2::kWaterSlideStateTrackSOffset);
+  p.track_t = LoadFloat(base, doax2::kWaterSlideStateAddr + doax2::kWaterSlideStateTrackTOffset);
+  p.player_pos = LoadVec3(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerPosOffset);
+  p.player_rot = LoadVec3(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerRotOffset);
+  p.player_pose = {
+      LoadFloat(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerPoseFrameAOffset),
+      LoadFloat(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerPoseFrameBOffset),
+      LoadFloat(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerPoseBlendOffset),
   };
-  return plain(a, fa) && plain(b, fb) && std::fabs(fa - fb) < 50.0f;
+  p.phys_pos = LoadVec3(base, doax2::kWaterSlideProxyPhysAddr + doax2::kWaterSlideProxyPosOffset);
+  p.phys_up = LoadVec3(base, doax2::kWaterSlideProxyPhysAddr + doax2::kWaterSlideProxyUpOffset);
+  p.phys_fwd = LoadVec3(base, doax2::kWaterSlideProxyPhysAddr + doax2::kWaterSlideProxyFwdOffset);
+  p.phys_rot = LoadVec3(base, doax2::kWaterSlideProxyPhysAddr + doax2::kWaterSlideProxyRotOffset);
+  p.char_pos = LoadVec3(base, doax2::kWaterSlideProxyCharAddr + doax2::kWaterSlideProxyPosOffset);
+  p.char_up = LoadVec3(base, doax2::kWaterSlideProxyCharAddr + doax2::kWaterSlideProxyUpOffset);
+  p.char_fwd = LoadVec3(base, doax2::kWaterSlideProxyCharAddr + doax2::kWaterSlideProxyFwdOffset);
+  p.char_rot = LoadVec3(base, doax2::kWaterSlideProxyCharAddr + doax2::kWaterSlideProxyRotOffset);
+  return p;
 }
 
-// Heap pointers (40000000-4FFFFFFF) read as plain floats 2.0..8.6e9; a
-// reallocated pointer averaged with the old one crashed the game (log 438).
-// A word that looks like a pointer and did not change on the previous step is
-// treated as one.
-inline bool Native60PointerLike(uint32_t a, uint32_t b) {
-  return (a >> 28) == 4 && (b >> 28) == 4 && (a & 7) == 0 && (b & 7) == 0;
-}
-// F7 (diagnostics) smoothing modes: 0 all, 1 skeleton block only (no small
-// blocks), 2 small blocks only (no skeleton), 3 off.
-inline bool Native60SmoothRangeEnabled(size_t index, uint32_t words, int mode) {
-  const bool skeleton = index >= 8;
-  if (mode >= 100) return ((mode - 100) >> index) & 1;
-  if (mode >= 10) return int(index) != mode - 10;
-  return mode == 0 || mode == 4 || mode == 5 || (mode == 1 && skeleton) || (mode == 2 && !skeleton);
-}
-// Scanned blocks may hold angles: never midpoint across a +-pi wrap (not used
-// for the player / state blocks: blocking large steps there made the girl
-// spin, user test after log 461).
-inline bool Native60InterpolatableScanned(uint32_t a, uint32_t b) {
-  if (!Native60InterpolatableFloat(a, b)) return false;
-  const float fa = std::bit_cast<float>(a), fb = std::bit_cast<float>(b);
-  if (std::fabs(fa) <= 1.5f && std::fabs(fb) <= 1.5f && std::fabs(fa - fb) > 1.0f) return false;
-  return !(std::fabs(fa - fb) > 3.0f && std::fabs(fa) <= 3.2f && std::fabs(fb) <= 3.2f);
+inline void ApplyPoseFloats(uint8_t* base, const doax2::WaterSlidePoseSnapshot& p) {
+  StoreFloat(base, doax2::kWaterSlideStateAddr + doax2::kWaterSlideStateTrackSOffset, p.track_s);
+  StoreFloat(base, doax2::kWaterSlideStateAddr + doax2::kWaterSlideStateTrackTOffset, p.track_t);
+  StoreVec3(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerPosOffset, p.player_pos);
+  StoreVec3(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerRotOffset, p.player_rot);
+  StoreFloat(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerPoseFrameAOffset, p.player_pose[0]);
+  StoreFloat(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerPoseFrameBOffset, p.player_pose[1]);
+  StoreFloat(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerPoseBlendOffset, p.player_pose[2]);
+  StoreVec3(base, doax2::kWaterSlideProxyPhysAddr + doax2::kWaterSlideProxyPosOffset, p.phys_pos);
+  StoreVec3(base, doax2::kWaterSlideProxyPhysAddr + doax2::kWaterSlideProxyUpOffset, p.phys_up);
+  StoreVec3(base, doax2::kWaterSlideProxyPhysAddr + doax2::kWaterSlideProxyFwdOffset, p.phys_fwd);
+  StoreVec3(base, doax2::kWaterSlideProxyPhysAddr + doax2::kWaterSlideProxyRotOffset, p.phys_rot);
+  StoreVec3(base, doax2::kWaterSlideProxyCharAddr + doax2::kWaterSlideProxyPosOffset, p.char_pos);
+  StoreVec3(base, doax2::kWaterSlideProxyCharAddr + doax2::kWaterSlideProxyUpOffset, p.char_up);
+  StoreVec3(base, doax2::kWaterSlideProxyCharAddr + doax2::kWaterSlideProxyFwdOffset, p.char_fwd);
+  StoreVec3(base, doax2::kWaterSlideProxyCharAddr + doax2::kWaterSlideProxyRotOffset, p.char_rot);
 }
 
-// Pool Slide render-facing blocks that the paced phases only update every
-// other 60 Hz update (hold scans, logs 430/431): the character skeleton block
-// ([833FB0EC] + 0x2FE8, 18424 words; the pointer was the same in every
-// session) and small state blocks (heading vectors 833A10E4, player0 +0x7C
-// and its mirror 83426FF4, ...). The splash particle pools (A9458EA0 /
-// A9470EA0 in log 431) are not listed: averaging live particle records made
-// the splashes disappear.
-inline std::vector<std::pair<uint32_t, uint32_t>> Native60SlideStaticRanges(uint8_t* base) {
-  std::vector<std::pair<uint32_t, uint32_t>> ranges = {
-      {0x833A10E4, 77}, {0x833B859C, 1}, {0x83426FF4, 1}, {0x834206D8, 26}, {0x834BD640, 3},
-      {0x82E2ED64, 10}, {0x83AC5B70, 3}, {0x83AFBCF0, 3}};
-  const uint32_t anchor = REX_LOAD_U32(0x833FB0EC);
-  // Skeleton region as 4 quarters (static ranges 8..11) so a bisect can
-  // switch them separately.
-  if (anchor >= 0x40000000 && anchor < 0xBFF00000)
-    for (uint32_t q = 0; q < 4; ++q) ranges.push_back({anchor + 0x2FE8 + q * 4606 * 4, 4606});
-  return ranges;
-}
-
-// Midpoint of two step results. Angles are re-expressed by whole turns
-// between steps (player0 +32, the facing: 1.60 -> -4.68 at one step, flicker
-// trace log 468): the plain mean (-1.59) turned the girl and the floatie
-// ~180 degrees for one frame (the model "flicker"). A difference within 0.5
-// of a whole number of turns is treated as the same angle.
-inline uint32_t Native60Midpoint(uint32_t a, uint32_t b) {
-  const float fa = std::bit_cast<float>(a), fb = std::bit_cast<float>(b);
-  float d = fb - fa;
-  constexpr float kTurn = 6.28318530718f;
-  if (std::fabs(d) > 3.14159265f) {
-    const float turns = std::round(d / kTurn);
-    if (turns != 0.0f && std::fabs(d - turns * kTurn) < 0.5f) d -= turns * kTurn;
+inline void FlushMidpoint(uint8_t* base) {
+  if (pose_interp.MidpointActive() && pose_interp.HasCurrent()) {
+    ApplyPoseFloats(base, pose_interp.Current());
+    pose_interp.SetMidpointActive(false);
   }
-  return std::bit_cast<uint32_t>(fa + 0.5f * d);
 }
 
-// Generic in-between smoothing for a phase that runs on alternate updates:
-// on a run update the listed floats that the step changed show the midpoint
-// of before/after; on the in-between update each word still holding that
-// midpoint gets the exact value back (words another system wrote meanwhile
-// are left alone).
-struct Native60PhaseSmoother;
-inline std::vector<Native60PhaseSmoother*> native60_phase_smoothers;
-struct Native60PhaseSmoother {
-  Native60PhaseSmoother() { native60_phase_smoothers.push_back(this); }
-  std::vector<std::pair<uint32_t, uint32_t>> ranges;
-  std::vector<uint32_t> after, shown;
-  std::vector<uint8_t> written, changed_prev;
-  uint64_t last_frame = 0, last_run = 0;
-  bool odd = false, pending = false;
-  // Player0 position (+12/+16/+20) also gets the root-motion delta added by
-  // 82510218 every update (write watch, log 447): with additive_player the
-  // restore keeps that delta (exact + what was added since the midpoint)
-  // instead of leaving the stale midpoint (drop scene stayed at half rate).
-  bool additive_player = false;
-  bool sets_step_frame = true;  // intro / countdown: false (emitter unpaced, v1.0.1)
-  void Flush(uint8_t* base) {
-    if (!pending) return;
-    size_t k = 0;
-    for (const auto& [guest, words] : ranges)
-      for (uint32_t i = 0; i < words; ++i, ++k) {
-        if (!written[k]) continue;
-        const uint32_t addr = guest + i * 4;
-        const uint32_t now = REX_LOAD_U32(addr);
-        if (now == shown[k]) {
-          REX_STORE_U32(addr, after[k]);
-        } else if (additive_player && addr >= 0x833B852C && addr <= 0x833B8534) {
-          const float added = std::bit_cast<float>(now) - std::bit_cast<float>(shown[k]);
-          if (std::isfinite(added) && std::fabs(added) < 5.0f)
-            REX_STORE_U32(addr, std::bit_cast<uint32_t>(std::bit_cast<float>(after[k]) + added));
-        }
-      }
-    pending = false;
+inline void ResetAll() {
+  phase1_timer_hold.Reset();
+  phase2_timer_hold.Reset();
+  phase4_timer_hold.Reset();
+  phase7_payout_wait_hold.Reset();
+  phase7_exit_timer_hold.Reset();
+  audio_voice_cooldown_hold.Reset();
+  cam_cut_blend_hold.Reset();
+  phase3_sim_gate.Reset();
+  fx_spawn_gate.Reset();
+  ripple_sim_gate.Reset();
+  pad_edge_latch.Reset();
+  pose_interp.Reset();
+  caustics_hold.Reset();
+  phase3_sim_frame = ~0ull;
+  phase3_sim_ran_this_call = false;
+}
+
+inline uint32_t ActivePadAddr(uint8_t* base) {
+  if (REX_LOAD_U32(doax2::kWaterSlidePadUseArrayAddr) != 0u) {
+    return doax2::kWaterSlidePadArrayBaseAddr +
+           REX_LOAD_U32(doax2::kWaterSlidePadIndexAddr) * doax2::kWaterSlidePadStride;
   }
-  template <typename F>
-  void Update(uint8_t* base, bool include_player_state, F&& run) {
-    if (float(REXCVAR_GET(doax2_native60_tick_scale)) != 0.5f) {
-      run();
-      return;
+  return doax2::kWaterSlidePadSingleAddr;
+}
+
+inline doax2::WaterSlideLeanPose LoadLeanPose(uint8_t* base) {
+  doax2::WaterSlideLeanPose p{};
+  p.magnitude = LoadFloat(base, doax2::kWaterSlideStateAddr + doax2::kWaterSlideStateLeanMagOffset);
+  p.anim_a = REX_LOAD_U16(doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerAnimAOffset);
+  p.anim_b = REX_LOAD_U16(doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerAnimBOffset);
+  p.flag_a = REX_LOAD_U8(doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerAnimFlagAOffset);
+  p.flag_b = REX_LOAD_U8(doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerAnimFlagBOffset);
+  p.frame_a = LoadFloat(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerPoseFrameAOffset);
+  p.frame_b = LoadFloat(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerPoseFrameBOffset);
+  p.blend = LoadFloat(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerPoseBlendOffset);
+  return p;
+}
+
+inline void StoreLeanPose(uint8_t* base, const doax2::WaterSlideLeanPose& p) {
+  StoreFloat(base, doax2::kWaterSlideStateAddr + doax2::kWaterSlideStateLeanMagOffset, p.magnitude);
+  REX_STORE_U16(doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerAnimAOffset, p.anim_a);
+  REX_STORE_U16(doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerAnimBOffset, p.anim_b);
+  REX_STORE_U8(doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerAnimFlagAOffset, p.flag_a);
+  StoreFloat(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerPoseBlendOffset, p.blend);
+  if (p.anim_a != doax2::kWaterSlideAnimIdle) {
+    StoreFloat(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerPoseFrameAOffset, p.frame_a);
+  }
+  if (p.anim_b != doax2::kWaterSlideAnimNone) {
+    REX_STORE_U8(doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerAnimFlagBOffset, p.flag_b);
+    StoreFloat(base, doax2::kWaterSlidePlayer0Addr + doax2::kWaterSlidePlayerPoseFrameBOffset, p.frame_b);
+  }
+}
+
+struct FrameDivisorZeroScope {
+  uint8_t* base;
+  uint32_t saved;
+  bool active;
+
+  FrameDivisorZeroScope(uint8_t* mem_base, bool enable)
+      : base(mem_base), saved(0u), active(enable) {
+    if (active) {
+      saved = REX_LOAD_U32(doax2::kWaterSlideFrameDivisorAddr);
+      REX_STORE_U32(doax2::kWaterSlideFrameDivisorAddr, 0u);
     }
-    const uint64_t frame = Doax2EngineFrameCount();
-    if (frame != last_frame + 1) {
-      odd = false;
-      pending = false;
-    }
-    last_frame = frame;
-    if (odd) {
-      odd = false;
-      if (pending) {
-        size_t k = 0;
-        for (const auto& [guest, words] : ranges)
-          for (uint32_t i = 0; i < words; ++i, ++k)
-            if (written[k] && REX_LOAD_U32(guest + i * 4) == shown[k]) REX_STORE_U32(guest + i * 4, after[k]);
-        pending = false;
-      }
-      return;
-    }
-    odd = true;
-    if (sets_step_frame) native60_slide_step_frame = frame;
-    Flush(base);
-    const bool continuous = last_run != 0 && last_run + 2 == frame;
-    last_run = frame;
-    ranges = Native60SlideStaticRanges(base);
-    if (include_player_state) {
-      ranges.push_back({0x833B8520 + 12, 8});
-      ranges.push_back({0x83957D00, 0x100});
-    }
-    std::vector<uint32_t> before;
-    for (const auto& [guest, words] : ranges)
-      for (uint32_t i = 0; i < words; ++i) before.push_back(REX_LOAD_U32(guest + i * 4));
-    run();
-    after.clear();
-    for (const auto& [guest, words] : ranges)
-      for (uint32_t i = 0; i < words; ++i) after.push_back(REX_LOAD_U32(guest + i * 4));
-    shown.assign(after.size(), 0);
-    written.assign(after.size(), 0);
-    pending = false;
-    const int mode = Native60SlideSmoothing();
-    if (changed_prev.size() != after.size()) changed_prev.assign(after.size(), 0);
-    const bool phases_off = mode == 3 || mode == 4 || (mode >= 100 && ((mode - 100) & 4096));
-    if (phases_off || !continuous) {
-      for (size_t j = 0; j < after.size(); ++j) changed_prev[j] = before[j] != after[j];
-      return;
-    }
-    size_t k = 0;
-    const size_t statics = ranges.size() - (include_player_state ? 2 : 0);
-    for (size_t r = 0; r < ranges.size(); ++r) {
-      const auto [guest, words] = ranges[r];
-      const bool enabled = r >= statics || Native60SmoothRangeEnabled(r, words, mode);
-      for (uint32_t i = 0; i < words; ++i, ++k) {
-        const bool changed = before[k] != after[k];
-        const bool pointer = Native60PointerLike(before[k], after[k]) && !changed_prev[k];
-        changed_prev[k] = changed;
-        if (!enabled || !changed || pointer || !Native60InterpolatableScanned(before[k], after[k])) continue;
-        shown[k] = Native60Midpoint(before[k], after[k]);
-        written[k] = 1;
-        REX_STORE_U32(guest + i * 4, shown[k]);
-        pending = true;
-      }
+  }
+
+  ~FrameDivisorZeroScope() {
+    if (active) {
+      REX_STORE_U32(doax2::kWaterSlideFrameDivisorAddr, saved);
     }
   }
 };
-
-// Pool Slide main dispatcher: mgr+0 selects intro (1, sub_826A4800),
-// countdown (2), slide (3), results (4, sub_826A75A8) and the end phase (7,
-// sub_826A7C70). Every phase counts fixed per-update steps.
-// Puts every pending midpoint back to the exact step result. Called before
-// the slide dispatcher each update (so a midpoint never survives into another
-// phase, the setup of a new run or a new session) and from the game step when
-// the dispatcher stopped running.
-void Native60SlideFlushMidpoints(uint8_t* base) {
-  auto& pacing = native60_slide_pacing;
-  using P = Native60SlidePacing;
-  if (pacing.midpoint_active) {
-    for (uint32_t i = 0; i < pacing.player_new.size(); ++i)
-      REX_STORE_U32(P::kPlayer + P::kPlayerFirst + i * 4, pacing.player_new[i]);
-    if (pacing.state_restore)
-      for (uint32_t i = 0; i < pacing.state_new.size(); ++i) REX_STORE_U32(P::kState + i * 4, pacing.state_new[i]);
-    if (pacing.auto_restore) {
-      size_t k = 0;
-      for (const auto& [guest, n] : pacing.auto_ranges)
-        for (uint32_t i = 0; i < n && k < pacing.auto_written.size(); ++i, ++k)
-          if (pacing.auto_written[k] && REX_LOAD_U32(guest + i * 4) == pacing.auto_shown[k])
-            REX_STORE_U32(guest + i * 4, pacing.auto_new[k]);
-    }
-    pacing.midpoint_active = false;
-  }
-  for (Native60PhaseSmoother* sm : native60_phase_smoothers) sm->Flush(base);
 }
 
 REX_HOOK_RAW(sub_826A4288) {
-  native60_slide_main_frame = Doax2EngineFrameCount();
-  {
-    const int m = native60_slide_smoothing;
-    if (!(m >= 100 && ((m - 100) & 16384))) Native60SlideFlushMidpoints(base);
-  }
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A4288");
+  Native60MarkWaterSlideFrame();
+  native60_waterslide::FlushMidpoint(base);
+  native60_waterslide::phase3_sim_ran_this_call = false;
+  const uint32_t mgr = ctx.r3.u32;
   __imp__sub_826A4288(ctx, base);
-}
-// Runs a phase update on alternate updates at 60 Hz (30 Hz, original rate).
-struct Native60AlternateGate {
-  uint64_t last_frame = 0;
-  bool odd = false;
-  bool Run() {
-    if (float(REXCVAR_GET(doax2_native60_tick_scale)) != 0.5f) return true;
-    const uint64_t frame = Doax2EngineFrameCount();
-    if (frame != last_frame + 1) odd = false;
-    last_frame = frame;
-    odd = !odd;
-    return odd;
-  }
-};
-#define DOAX2_NATIVE60_SLIDE_PHASE(name, label) \
-  REX_HOOK_RAW(name) { \
-    static Native60AlternateGate gate; \
-    Native60SlideNoteCall(label); \
-    if (gate.Run()) __imp__##name(ctx, base); \
-  }
-// Intro log: mgr+4 (0 = waiting for the girl's entry, 1 = pan 2 countdown),
-// mgr+8 (200 -> 100: second half of pan 2, 0: setup) and the skip bit the
-// intro checks (pad flags & 0x10 -> straight to setup).
-inline void Native60SlideNoteIntro(const PPCContext& ctx, uint8_t* base) {
-  const uint32_t manager = ctx.r3.u32;
-  const uint64_t frame = Doax2EngineFrameCount();
-  const uint32_t state = REX_LOAD_U32(manager + 4), countdown = REX_LOAD_U32(manager + 8);
-  const uint32_t pad = REX_LOAD_U32(0x83426238) != 0
-                           ? REX_LOAD_U32(0x834A3508 + REX_LOAD_U32(0x83426248) * 44 + 8)
-                           : REX_LOAD_U32(0x839848D8 + 8);
-  static uint32_t last_state = ~0u;
-  static uint64_t last_frame = 0;
-  if (frame != last_frame + 1) {
-    last_state = ~0u;
-    if (last_frame == 0 || frame - last_frame > 60) {
-      Native60SlideSmoothing();  // read the mode file once
-      Native60SlideNextSessionMode();
+  const uint32_t phase = REX_LOAD_U32(mgr + doax2::kWaterSlideMgrPhaseOffset);
+  const bool paused = REX_LOAD_U8(doax2::kWaterSlidePauseFlagAddr) != 0u;
+  if (!Native60WaterSlideScaled(base) || phase != 3u || paused) {
+    native60_waterslide::pose_interp.Reset();
+    native60_waterslide::pad_edge_latch.Reset();
+    if (phase != 3u || paused) {
+      native60_waterslide::phase3_sim_gate.Reset();
     }
+    return;
   }
-  last_frame = frame;
-  const bool log_on = REXCVAR_GET(doax2_native60_dev_keys) || REXCVAR_GET(doax2_native60_counter_scan);
-  if (log_on && (state != last_state || countdown % 20 == 0 || countdown == 100 || (pad & 0x10))) {
-    static uint32_t lines = 0;
-    if (++lines <= 300)
-      REXLOG_INFO("DOAX2 native60 slide intro: frame={} state={} countdown={} skip_bit={}", frame, state,
-                  countdown, (pad & 0x10) ? 1 : 0);
+  if (native60_waterslide::phase3_sim_ran_this_call) {
+    native60_waterslide::pose_interp.OnSimStep(native60_waterslide::SnapshotPose(base));
+    if (native60_waterslide::pose_interp.CanInterpolate()) {
+      native60_waterslide::ApplyPoseFloats(base, native60_waterslide::pose_interp.Midpoint());
+      native60_waterslide::pose_interp.SetMidpointActive(true);
+    }
+  } else {
+    native60_waterslide::pose_interp.SetMidpointActive(false);
   }
-  last_state = state;
 }
 
-// Intro, results (win pose) and end phases: alternate updates with the
-// in-between smoothing (they showed the girl and raft at 30 Hz).
-#define DOAX2_NATIVE60_SLIDE_SMOOTH_PHASE(name, label) \
-  REX_HOOK_RAW(name) { \
-    static Native60PhaseSmoother smoother; \
-    smoother.sets_step_frame = false; \
-    Native60SlideNoteIntro(ctx, base); \
-    Native60SlideNoteCall(label); \
-    smoother.Update(base, true, [&] { __imp__##name(ctx, base); }); \
+REX_HOOK_RAW(sub_826A4800) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A4800");
+  const uint32_t mgr = ctx.r3.u32;
+  const bool pace = Native60WaterSlideScaled(base) &&
+                    REX_LOAD_U32(mgr + doax2::kWaterSlideMgrSubStateOffset) == 1u;
+  if (!pace) {
+    native60_waterslide::phase1_timer_hold.Reset();
+    __imp__sub_826A4800(ctx, base);
+    return;
   }
-DOAX2_NATIVE60_SLIDE_SMOOTH_PHASE(sub_826A4800, "intro")
-// Results phase = the drop into the lake after the slide (89 updates at 60,
-// then the end phase / win pose). Per call: mgr+8 countdown -1 (15: effect,
-// 0: next phase), t = clamp((mgr+8 - 30) * [820B8E8C], [823E9434],
-// [82063DE0]) -> 826A69A8 (scene / camera blend), a random camera shake
-// (8273FAB8 -> 825CA6E0). Run on alternate updates it showed the scene at
-// half rate and the shake on/off every other frame (camera zigzag, log 444).
-// Now it runs every update: on the in-between update the countdown is
-// pre-incremented (the phase's own -1 leaves it unchanged; the 15 / 0
-// triggers are never re-fired: that update is held instead) and 826A69A8 gets
-// t for countdown - 0.5. F5 (diagnostics) switches back to the old pacing.
-REX_HOOK_RAW(sub_826A75A8) {
-  static Native60PhaseSmoother smoother;
-  smoother.additive_player = true;
-  Native60SlideNoteCall("results");
-  const uint64_t frame = Doax2EngineFrameCount();
-  const uint32_t manager = ctx.r3.u32;
-  static uint64_t last_frame = 0;
-  if (frame != last_frame + 1) {
-    REXLOG_INFO("DOAX2 native60 drop scene start: engine_frame={} countdown={} success={}", frame,
-                REX_LOAD_U32(manager + 8), REX_LOAD_U32(manager + 12));
+  const uint32_t timer_addr = mgr + doax2::kWaterSlideMgrTimerOffset;
+  if (const auto pre = native60_waterslide::phase1_timer_hold.Begin(REX_LOAD_U32(timer_addr))) {
+    REX_STORE_U32(timer_addr, *pre);
   }
-  last_frame = frame;
-  native60_slide_results_frame = frame;
-  smoother.Update(base, true, [&] { __imp__sub_826A75A8(ctx, base); });
-}
-REX_HOOK_RAW(sub_826A7C70) {
-  static Native60PhaseSmoother smoother;
-  Native60SlideNoteCall("end");
-  native60_slide_end_frame = Doax2EngineFrameCount();
-  smoother.Update(base, true, [&] { __imp__sub_826A7C70(ctx, base); });
+  __imp__sub_826A4800(ctx, base);
+  if (REX_LOAD_U32(mgr + doax2::kWaterSlideMgrPhaseOffset) == 1u &&
+      REX_LOAD_U32(mgr + doax2::kWaterSlideMgrSubStateOffset) == 1u) {
+    if (const auto post = native60_waterslide::phase1_timer_hold.End(REX_LOAD_U32(timer_addr))) {
+      REX_STORE_U32(timer_addr, *post);
+    }
+  } else {
+    native60_waterslide::phase1_timer_hold.Reset();
+  }
 }
 
-// Slide setup (state 2 entry): mgr+0 = 2, mgr+8 = a 90-update countdown.
-REX_HOOK_RAW(sub_826A4AB8) {
-  native60_slide_session = false;
-  Native60SlideNoteCall("setup");
-  __imp__sub_826A4AB8(ctx, base);
-}
-
-// State 2 (pre-slide countdown, decrements mgr+8 once per call): run it on
-// alternate updates at 60 Hz like the slide itself.
 REX_HOOK_RAW(sub_826A4CF0) {
-  Native60SlideNoteCall("countdown");
-  if (float(REXCVAR_GET(doax2_native60_tick_scale)) != 0.5f) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A4CF0");
+  const uint32_t mgr = ctx.r3.u32;
+  if (!Native60WaterSlideScaled(base)) {
+    native60_waterslide::phase2_timer_hold.Reset();
     __imp__sub_826A4CF0(ctx, base);
     return;
   }
-  static Native60PhaseSmoother smoother;
-  smoother.sets_step_frame = false;
-  smoother.Update(base, true, [&] { __imp__sub_826A4CF0(ctx, base); });
-}
-
-// Sound call log (diagnostics, Pool Slide): every call into the sound slot
-// functions during the slide session with the update number, arguments and
-// caller, to compare 60 vs 30 FPS (robotic water sound after the first jump).
-inline void Native60SlideSoundLog(const char* name, const PPCContext& ctx) {
-  if (!REXCVAR_GET(doax2_native60_counter_scan) || !Native60SlideActive()) return;
-  static std::atomic<uint32_t> lines{0};
-  if (lines.fetch_add(1) >= 6000) return;
-  REXLOG_INFO("DOAX2 native60 slide sound {}: frame={} sim={} r3={:X} r4={:X} r5={:X} r6={:X} r7={:X} r8={:X} f1={:.4g} f2={:.4g} lr={:08X}",
-              name, Doax2EngineFrameCount(), native60_slide_sim_frame == Doax2EngineFrameCount() ? 1 : 0,
-              ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32, ctx.f1.f64, ctx.f2.f64,
-              uint32_t(ctx.lr));
-}
-#define DOAX2_NATIVE60_SLIDE_SOUND(name) \
-  REX_HOOK_RAW(name) { \
-    Native60SlideSoundLog(#name, ctx); \
-    __imp__##name(ctx, base); \
+  const uint32_t timer_addr = mgr + doax2::kWaterSlideMgrTimerOffset;
+  if (const auto pre = native60_waterslide::phase2_timer_hold.Begin(REX_LOAD_U32(timer_addr))) {
+    REX_STORE_U32(timer_addr, *pre);
   }
-DOAX2_NATIVE60_SLIDE_SOUND(sub_826F42B0)
-DOAX2_NATIVE60_SLIDE_SOUND(sub_826F43F0)
-DOAX2_NATIVE60_SLIDE_SOUND(sub_826F4518)
-DOAX2_NATIVE60_SLIDE_SOUND(sub_826F4650)
-DOAX2_NATIVE60_SLIDE_SOUND(sub_826F46C8)
-
-// Slide effects (census 60 vs 30): sub_825F83D0 emits and moves the splash
-// particles (825F6BA8/825F75A0/825F7138/825F7960/825F7F08 -> 82672E40 ->
-// 826725F8/82672D10), a fixed step per call, once per update. During the
-// paced slide it runs only on simulation updates (the original pairing):
-// particles had run at double speed (choppy water, robotic splash sound).
-// While midpoints are shown, game logic outside the paced step (the splash
-// emitter) must see the exact step results: the halfway state stopped the
-// splashes from spawning (they disappeared with the smoothing, logs 433-437).
-struct Native60ExactSwap {
-  struct Word { uint32_t addr, shown, exact; };
-  std::vector<Word> words;
-  void Add(uint8_t* base, uint32_t addr, uint32_t exact) {
-    const uint32_t shown = REX_LOAD_U32(addr);
-    if (shown == exact) return;
-    words.push_back({addr, shown, exact});
-    REX_STORE_U32(addr, exact);
-  }
-  void Begin(uint8_t* base) {
-    auto& pacing = native60_slide_pacing;
-    using P = Native60SlidePacing;
-    if (pacing.midpoint_active) {
-      for (uint32_t i = 0; i < pacing.player_new.size(); ++i)
-        Add(base, P::kPlayer + P::kPlayerFirst + i * 4, pacing.player_new[i]);
-      if (pacing.state_restore)
-        for (uint32_t i = 0; i < pacing.state_new.size(); ++i) Add(base, P::kState + i * 4, pacing.state_new[i]);
-      if (pacing.auto_restore) {
-        size_t k = 0;
-        for (const auto& [guest, n] : pacing.auto_ranges)
-          for (uint32_t i = 0; i < n && k < pacing.auto_written.size(); ++i, ++k)
-            if (pacing.auto_written[k] && REX_LOAD_U32(guest + i * 4) == pacing.auto_shown[k])
-              Add(base, guest + i * 4, pacing.auto_new[k]);
-      }
+  __imp__sub_826A4CF0(ctx, base);
+  if (REX_LOAD_U32(mgr + doax2::kWaterSlideMgrPhaseOffset) == 2u) {
+    if (const auto post = native60_waterslide::phase2_timer_hold.End(REX_LOAD_U32(timer_addr))) {
+      REX_STORE_U32(timer_addr, *post);
     }
-    for (Native60PhaseSmoother* sm : native60_phase_smoothers) {
-      if (!sm->pending) continue;
-      size_t k = 0;
-      for (const auto& [guest, n] : sm->ranges)
-        for (uint32_t i = 0; i < n; ++i, ++k)
-          if (sm->written[k] && REX_LOAD_U32(guest + i * 4) == sm->shown[k]) Add(base, guest + i * 4, sm->after[k]);
-    }
+  } else {
+    native60_waterslide::phase2_timer_hold.Reset();
   }
-  void End(uint8_t* base) {
-    // Put the midpoints back where the emitter left the exact value alone.
-    for (const Word& w : words)
-      if (REX_LOAD_U32(w.addr) == w.exact) REX_STORE_U32(w.addr, w.shown);
-  }
-};
-
-REX_HOOK_RAW(sub_825F83D0) {
-  const uint64_t frame = Doax2EngineFrameCount();
-  // During any paced slide phase the emitter steps with that phase (the
-  // results phase - the drop into the lake - had it running every update).
-  const bool slide_paced = float(REXCVAR_GET(doax2_native60_tick_scale)) == 0.5f &&
-                           native60_slide_step_frame != ~0ull && frame - native60_slide_step_frame <= 4;
-  if (REXCVAR_GET(doax2_native60_counter_scan) && Native60SlideActive()) {
-    static uint64_t window = 0, calls = 0, skips = 0, last_report = 0;
-    ++calls;
-    if (slide_paced && ((frame ^ native60_slide_step_frame) & 1)) ++skips;
-    if (frame - last_report >= 120) {
-      REXLOG_INFO("DOAX2 native60 splash emitter 825F83D0: frame={} calls={} skipped={} ran={} paced={} step_frame={} r3={:08X} lr={:08X}",
-                  frame, calls, skips, calls - skips, slide_paced ? 1 : 0, native60_slide_step_frame, ctx.r3.u32,
-                  uint32_t(ctx.lr));
-      calls = skips = 0;
-      last_report = frame;
-      (void)window;
-    }
-  }
-  if (slide_paced && ((frame ^ native60_slide_step_frame) & 1)) return;
-  Native60ExactSwap swap;
-  const int m = native60_slide_smoothing;
-  const bool use_swap = slide_paced && m != 5 && !(m >= 100 && ((m - 100) & 8192));
-  if (use_swap) swap.Begin(base);
-  __imp__sub_825F83D0(ctx, base);
-  if (use_swap) swap.End(base);
 }
 
 REX_HOOK_RAW(sub_826A4E00) {
-  const uint32_t manager = ctx.r3.u32;
-  Native60SlideNoteCall("slide");
-  auto& pacing = native60_slide_pacing;
-  if (float(REXCVAR_GET(doax2_native60_tick_scale)) != 0.5f) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A4E00");
+  if (!Native60WaterSlideScaled(base)) {
+    native60_waterslide::phase3_sim_gate.Reset();
+    native60_waterslide::pad_edge_latch.Reset();
+    native60_waterslide::phase3_sim_ran_this_call = true;
     __imp__sub_826A4E00(ctx, base);
-    Native60SlideDumpSample(base, manager);
     return;
   }
-  // A gap in the calls (slide restarted) begins on a simulation update.
   const uint64_t frame = Doax2EngineFrameCount();
-  if (frame != pacing.last_frame + 1) {
-    pacing.odd = false;
-    pacing.have_new = false;
-    pacing.midpoint_active = false;
-  }
-  pacing.last_frame = frame;
-  using P = Native60SlidePacing;
-  if (pacing.odd) {
-    // In-between update: restore the exact step results; no simulation.
-    pacing.odd = false;
-    pacing.midpoint_active = false;
-    if (pacing.have_new) {
-      for (uint32_t i = 0; i < pacing.player_new.size(); ++i)
-        REX_STORE_U32(P::kPlayer + P::kPlayerFirst + i * 4, pacing.player_new[i]);
-      if (pacing.state_restore)
-        for (uint32_t i = 0; i < pacing.state_new.size(); ++i)
-          REX_STORE_U32(P::kState + i * 4, pacing.state_new[i]);
-      if (pacing.auto_restore) {
-        size_t k = 0;
-        for (const auto& [guest, words] : pacing.auto_ranges)
-          for (uint32_t i = 0; i < words && k < pacing.auto_written.size(); ++i, ++k)
-            if (pacing.auto_written[k] && REX_LOAD_U32(guest + i * 4) == pacing.auto_shown[k])
-              REX_STORE_U32(guest + i * 4, pacing.auto_new[k]);
-      }
-    }
+  const uint32_t pad_edge_addr =
+      native60_waterslide::ActivePadAddr(base) + doax2::kWaterSlidePadEdgeOffset;
+  const uint32_t orig_edges = REX_LOAD_U32(pad_edge_addr);
+  if (!native60_waterslide::phase3_sim_gate.ShouldRun(frame)) {
+    native60_waterslide::pad_edge_latch.Latch(orig_edges);
+    native60_waterslide::phase3_sim_ran_this_call = false;
     return;
   }
-  pacing.odd = true;
-  pacing.midpoint_active = false;
-  native60_slide_sim_frame = frame;
-  native60_slide_step_frame = frame;
-  std::array<uint32_t, std::tuple_size_v<decltype(P::player_new)>> player_old{};
-  std::array<uint32_t, std::tuple_size_v<decltype(P::state_new)>> state_old{};
-  for (uint32_t i = 0; i < player_old.size(); ++i)
-    player_old[i] = REX_LOAD_U32(P::kPlayer + P::kPlayerFirst + i * 4);
-  for (uint32_t i = 0; i < state_old.size(); ++i) state_old[i] = REX_LOAD_U32(P::kState + i * 4);
-  {
-    auto ranges = Native60SlideStaticRanges(base);
-    if (pacing.auto_ranges != ranges) {
-      pacing.auto_ranges = std::move(ranges);
-      pacing.auto_new.clear();
-      pacing.auto_restore = false;
-    }
+  const uint32_t sim_edges = native60_waterslide::pad_edge_latch.ApplyForSim(orig_edges);
+  if (sim_edges != orig_edges) {
+    REX_STORE_U32(pad_edge_addr, sim_edges);
   }
-  std::vector<uint32_t> auto_old;
-  for (const auto& [guest, words] : pacing.auto_ranges)
-    for (uint32_t i = 0; i < words; ++i) auto_old.push_back(REX_LOAD_U32(guest + i * 4));
+  native60_waterslide::phase3_sim_ran_this_call = true;
+  native60_waterslide::phase3_sim_frame = frame;
   __imp__sub_826A4E00(ctx, base);
-  Native60SlideDumpSample(base, manager);
-  for (uint32_t i = 0; i < pacing.player_new.size(); ++i)
-    pacing.player_new[i] = REX_LOAD_U32(P::kPlayer + P::kPlayerFirst + i * 4);
-  for (uint32_t i = 0; i < pacing.state_new.size(); ++i)
-    pacing.state_new[i] = REX_LOAD_U32(P::kState + i * 4);
-  const int smoothing = Native60SlideSmoothing();
-  const bool had_auto = pacing.auto_new.size() == auto_old.size() && !auto_old.empty();
-  pacing.auto_new.clear();
-  for (const auto& [guest, words] : pacing.auto_ranges)
-    for (uint32_t i = 0; i < words; ++i) pacing.auto_new.push_back(REX_LOAD_U32(guest + i * 4));
-  const bool interpolate = pacing.have_new && smoothing != 3;
-  pacing.have_new = true;
-  pacing.state_restore = false;
-  pacing.auto_restore = false;
-  pacing.auto_written.clear();
-  if (!interpolate) return;
-  auto midpoint = [](uint32_t a, uint32_t b) { return Native60Midpoint(a, b); };
-  for (uint32_t i = 0; i < player_old.size(); ++i)
-    if (Native60InterpolatableFloat(player_old[i], pacing.player_new[i]))
-      REX_STORE_U32(P::kPlayer + P::kPlayerFirst + i * 4, midpoint(player_old[i], pacing.player_new[i]));
-  if (smoothing != 3) {
-    pacing.state_restore = true;
-    for (uint32_t i = 0; i < state_old.size(); ++i)
-      if (Native60InterpolatableFloat(state_old[i], pacing.state_new[i]))
-        REX_STORE_U32(P::kState + i * 4, midpoint(state_old[i], pacing.state_new[i]));
-    if (had_auto || !auto_old.empty()) {
-      pacing.auto_restore = true;
-      if (pacing.auto_changed_prev.size() != auto_old.size()) pacing.auto_changed_prev.assign(auto_old.size(), 0);
-      pacing.auto_written.assign(auto_old.size(), 0);
-      pacing.auto_shown.assign(auto_old.size(), 0);
-      size_t k = 0;
-      for (size_t r = 0; r < pacing.auto_ranges.size(); ++r) {
-        const auto [guest, words] = pacing.auto_ranges[r];
-        const bool enabled = Native60SmoothRangeEnabled(r, words, smoothing);
-        for (uint32_t i = 0; i < words; ++i, ++k) {
-          const uint32_t a = auto_old[k], b = pacing.auto_new[k];
-          const bool changed = a != b;
-          const bool pointer = Native60PointerLike(a, b) && !pacing.auto_changed_prev[k];
-          pacing.auto_changed_prev[k] = changed;
-          if (enabled && changed && !pointer && Native60InterpolatableScanned(a, b)) {
-            pacing.auto_shown[k] = midpoint(a, b);
-            pacing.auto_written[k] = 1;
-            REX_STORE_U32(guest + i * 4, pacing.auto_shown[k]);
-          }
-        }
-      }
-    }
+  if (sim_edges != orig_edges) {
+    REX_STORE_U32(pad_edge_addr, orig_edges);
   }
-  pacing.midpoint_active = true;
-  static uint64_t logged = 0;
-  if (++logged <= 3)
-    REXLOG_INFO("DOAX2 native60 slide pacing: simulation on alternate updates, midpoint shown "
-                "(engine_frame={})", frame);
 }
 
-void Native60SlideOutroTrace(uint8_t* base) {
-  if (!REXCVAR_GET(doax2_native60_counter_scan)) return;
-  const uint64_t frame = Doax2EngineFrameCount();
-  const bool results = native60_slide_results_frame != ~0ull && frame - native60_slide_results_frame <= 1;
-  const bool ending = native60_slide_end_frame != ~0ull && frame - native60_slide_end_frame <= 1;
-  if (!results && !ending) return;
-  static uint32_t lines = 0;
-  static uint64_t last = 0;
-  if (frame - last > 600) lines = 0;
-  last = frame;
-  if (++lines > 400) return;
-  constexpr uint32_t scene = 0x839BC0F0, camera = 0x839BC1D0;
-  const uint32_t index = REX_LOAD_U32(scene + 968);
-  const uint32_t objects = REX_LOAD_U32(scene + 928);
-  const uint32_t object = objects && index < 8 ? objects + index * 4144 : 0;
-  const uint32_t skeleton = REX_LOAD_U32(0x833FB0EC) + 0x2FE8;
-  auto f = [&](uint32_t a) { return double(Native60LoadFloat(base, a)); };
-  REXLOG_INFO("DOAX2 native60 outro trace: frame={} phase={} step={} cam=({:.4f},{:.4f},{:.4f}) tgt=({:.4f},{:.4f},{:.4f}) "
-              "track={:.3f}/{:.3f} player=({:.4f},{:.4f},{:.4f},{:.4f}) bone=({:.4f},{:.4f},{:.4f},{:.4f}) "
-              "head=({:.4f},{:.4f},{:.4f}) p7c={:.4f}",
-              frame, results ? "results" : "end", native60_slide_step_frame == frame ? 1 : 0,
-              f(camera + 48), f(camera + 52), f(camera + 56), f(camera + 64), f(camera + 68), f(camera + 72),
-              object ? f(object + 832 + 128) : 0.0, object ? f(object + 1024 + 128) : 0.0,
-              f(0x833B8520 + 12), f(0x833B8520 + 16), f(0x833B8520 + 20), f(0x833B8520 + 24),
-              f(skeleton), f(skeleton + 4), f(skeleton + 8), f(skeleton + 12),
-              f(0x833A10E8), f(0x833A10EC), f(0x833A10F0), f(0x833B859C));
+REX_HOOK_RAW(sub_826A75A8) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A75A8");
+  const uint32_t mgr = ctx.r3.u32;
+  if (!Native60WaterSlideScaled(base)) {
+    native60_waterslide::phase4_timer_hold.Reset();
+    __imp__sub_826A75A8(ctx, base);
+    return;
+  }
+  const uint32_t timer_addr = mgr + doax2::kWaterSlideMgrTimerOffset;
+  if (const auto pre = native60_waterslide::phase4_timer_hold.Begin(REX_LOAD_U32(timer_addr))) {
+    REX_STORE_U32(timer_addr, *pre);
+  }
+  __imp__sub_826A75A8(ctx, base);
+  if (REX_LOAD_U32(mgr + doax2::kWaterSlideMgrPhaseOffset) == 4u) {
+    if (const auto post = native60_waterslide::phase4_timer_hold.End(REX_LOAD_U32(timer_addr))) {
+      REX_STORE_U32(timer_addr, *post);
+    }
+  } else {
+    native60_waterslide::phase4_timer_hold.Reset();
+  }
 }
 
-// Flicker trace (experimental, dev keys): per update during the slide
-// gameplay, the values that place the girl as the frame is drawn: player0
-// words +0..+60 and the first 32 words of the skeleton region, with the sim
-// flag. A one-update spike in one of them is the flickering frame.
-void Native60SlideFlickerTrace(uint8_t* base) {
-  if (!REXCVAR_GET(doax2_native60_dev_keys) && !REXCVAR_GET(doax2_native60_counter_scan)) return;
-  const uint64_t frame = Doax2EngineFrameCount();
-  if (native60_slide_sim_frame == ~0ull || frame - native60_slide_sim_frame > 4) return;
-  static uint64_t lines = 0, last = 0;
-  if (frame - last > 600) lines = 0;
-  last = frame;
-  if (++lines > 4000) return;
-  std::string text;
-  for (uint32_t i = 0; i < 16; ++i) text += fmt::format(" {:.5g}", Native60LoadFloat(base, 0x833B8520 + i * 4));
-  text += " |";
-  const uint32_t skeleton = REX_LOAD_U32(0x833FB0EC) + 0x2FE8;
-  for (uint32_t i = 0; i < 32; ++i) text += fmt::format(" {:.5g}", Native60LoadFloat(base, skeleton + i * 4));
-  REXLOG_INFO("DOAX2 native60 flicker trace: frame={} sim={}{}", frame, native60_slide_sim_frame == frame ? 1 : 0, text);
+REX_HOOK_RAW(sub_826A3550) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A3550");
+  const bool scaled = Native60WaterSlideScaled(base);
+  const auto rot_before =
+      scaled ? native60_waterslide::LoadVec3(
+                   base, doax2::kWaterSlideProxyCharAddr + doax2::kWaterSlideProxyRotOffset)
+             : std::array<float, 3>{};
+  {
+    native60_waterslide::FrameDivisorZeroScope divisor_scope(base, scaled);
+    __imp__sub_826A3550(ctx, base);
+  }
+  if (!scaled) return;
+  const auto rot_after = native60_waterslide::LoadVec3(
+      base, doax2::kWaterSlideProxyCharAddr + doax2::kWaterSlideProxyRotOffset);
+  if (const auto paced = doax2::ScalePhase4TumbleDelta(rot_before, rot_after)) {
+    native60_waterslide::StoreVec3(
+        base, doax2::kWaterSlideProxyCharAddr + doax2::kWaterSlideProxyRotOffset, *paced);
+    const uint64_t saved_r3 = ctx.r3.u64;
+    const uint64_t saved_r4 = ctx.r4.u64;
+    const uint64_t saved_lr = ctx.lr;
+    ctx.r3.u64 = doax2::kWaterSlideProxyCharAddr;
+    ctx.r4.u64 = doax2::kWaterSlidePlayer0Addr;
+    __imp__sub_826A99C8(ctx, base);
+    ctx.r3.u64 = saved_r3;
+    ctx.r4.u64 = saved_r4;
+    ctx.lr = saved_lr;
+  }
+}
+
+REX_HOOK_RAW(sub_826A39D8) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A39D8");
+  const bool scaled = Native60WaterSlideScaled(base) && ctx.r3.u32 == 0u;
+  native60_waterslide::FrameDivisorZeroScope divisor_scope(base, scaled);
+  __imp__sub_826A39D8(ctx, base);
+}
+
+REX_HOOK_RAW(sub_826A69A8) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A69A8");
+  const bool scale_lerp =
+      Native60WaterSlideScaled(base) &&
+      REX_LOAD_U32(doax2::kWaterSlideMgrAddr + doax2::kWaterSlideMgrPhaseOffset) == 4u;
+  const auto before = scale_lerp ? native60_waterslide::LoadLeanPose(base)
+                                 : doax2::WaterSlideLeanPose{};
+  __imp__sub_826A69A8(ctx, base);
+  if (!scale_lerp) return;
+  const auto after = native60_waterslide::LoadLeanPose(base);
+  if (const auto paced = doax2::ScalePhase4LeanLerp(before, after)) {
+    native60_waterslide::StoreLeanPose(base, *paced);
+  }
+}
+
+REX_HOOK_RAW(sub_826A7C70) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826A7C70");
+  const uint32_t mgr = ctx.r3.u32;
+  if (!Native60WaterSlideScaled(base)) {
+    native60_waterslide::phase7_payout_wait_hold.Reset();
+    native60_waterslide::phase7_exit_timer_hold.Reset();
+    __imp__sub_826A7C70(ctx, base);
+    return;
+  }
+  const bool exiting_before =
+      REX_LOAD_U32(mgr + doax2::kWaterSlideMgrSubStateOffset) == 1u;
+  const uint32_t exit_timer_addr = mgr + doax2::kWaterSlideMgrTimerOffset;
+  if (const auto pre_wait = native60_waterslide::phase7_payout_wait_hold.Begin(
+          REX_LOAD_U32(doax2::kWaterSlidePayoutWaitTimerAddr))) {
+    REX_STORE_U32(doax2::kWaterSlidePayoutWaitTimerAddr, *pre_wait);
+  }
+  if (exiting_before) {
+    if (const auto pre_exit = native60_waterslide::phase7_exit_timer_hold.Begin(
+            REX_LOAD_U32(exit_timer_addr))) {
+      REX_STORE_U32(exit_timer_addr, *pre_exit);
+    }
+  } else {
+    native60_waterslide::phase7_exit_timer_hold.Reset();
+  }
+  __imp__sub_826A7C70(ctx, base);
+  if (REX_LOAD_U32(mgr + doax2::kWaterSlideMgrPhaseOffset) == 7u) {
+    if (const auto post_wait = native60_waterslide::phase7_payout_wait_hold.End(
+            REX_LOAD_U32(doax2::kWaterSlidePayoutWaitTimerAddr))) {
+      REX_STORE_U32(doax2::kWaterSlidePayoutWaitTimerAddr, *post_wait);
+    }
+    if (exiting_before &&
+        REX_LOAD_U32(mgr + doax2::kWaterSlideMgrSubStateOffset) == 1u) {
+      if (const auto post_exit = native60_waterslide::phase7_exit_timer_hold.End(
+              REX_LOAD_U32(exit_timer_addr))) {
+        REX_STORE_U32(exit_timer_addr, *post_exit);
+      }
+    } else if (!exiting_before) {
+      native60_waterslide::phase7_exit_timer_hold.Reset();
+    }
+  } else {
+    native60_waterslide::phase7_payout_wait_hold.Reset();
+    native60_waterslide::phase7_exit_timer_hold.Reset();
+  }
+}
+
+REX_HOOK_RAW(sub_825F83D0) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_825F83D0");
+  if (Native60WaterSlideScaled(base) &&
+      REX_LOAD_U32(doax2::kWaterSlideGlobalPauseAddr) == 0u) {
+    if (!native60_waterslide::fx_spawn_gate.ShouldRun(Doax2EngineFrameCount())) {
+      const uint64_t saved_lr = ctx.lr;
+      sub_82672C20(ctx, base);
+      ctx.lr = saved_lr;
+      return;
+    }
+  } else {
+    native60_waterslide::fx_spawn_gate.Reset();
+  }
+  __imp__sub_825F83D0(ctx, base);
+}
+
+REX_HOOK_RAW(sub_825F4BD8) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_825F4BD8");
+  const bool pace = Native60WaterSlideScaled(base) &&
+                    REX_LOAD_U32(doax2::kWaterSlideGlobalPauseAddr) == 0u;
+  const float uv_before =
+      pace ? native60_waterslide::LoadFloat(base, doax2::kWaterSlideChuteUvAddr) : 0.0f;
+  const uint32_t caustics_before =
+      pace ? REX_LOAD_U32(doax2::kWaterSlideCausticsIndexAddr) : 0u;
+  __imp__sub_825F4BD8(ctx, base);
+  if (!pace) {
+    native60_waterslide::caustics_hold.Reset();
+    return;
+  }
+  const float uv_after = native60_waterslide::LoadFloat(base, doax2::kWaterSlideChuteUvAddr);
+  if (const auto uv_paced = doax2::HalveWrappedUnitScroll(uv_before, uv_after)) {
+    native60_waterslide::StoreFloat(base, doax2::kWaterSlideChuteUvAddr, *uv_paced);
+    native60_waterslide::StoreFloat(base, doax2::kWaterSlideChuteUvMirrorAddr, *uv_paced);
+  }
+  const uint32_t caustics_after = REX_LOAD_U32(doax2::kWaterSlideCausticsIndexAddr);
+  if (const auto held = native60_waterslide::caustics_hold.Pace(caustics_before, caustics_after)) {
+    REX_STORE_U32(doax2::kWaterSlideCausticsIndexAddr, *held);
+  }
+}
+
+REX_HOOK_RAW(sub_8262B080) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8262B080");
+  const bool is_slide_ripple = ctx.r3.u32 == doax2::kWaterSlideRippleSimObjectAddr;
+  if (Native60WaterSlideScaled(base) && is_slide_ripple &&
+      REX_LOAD_U32(doax2::kWaterSlideGlobalPauseAddr) == 0u) {
+    if (!native60_waterslide::ripple_sim_gate.ShouldRun(Doax2EngineFrameCount())) {
+      return;
+    }
+  } else if (is_slide_ripple) {
+    native60_waterslide::ripple_sim_gate.Reset();
+  }
+  __imp__sub_8262B080(ctx, base);
+}
+
+REX_HOOK_RAW(sub_826AA728) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826AA728");
+  if (!Native60WaterSlideScaled(base)) {
+    native60_waterslide::audio_voice_cooldown_hold.Reset();
+    __imp__sub_826AA728(ctx, base);
+    return;
+  }
+  const uint32_t phase =
+      REX_LOAD_U32(doax2::kWaterSlideMgrAddr + doax2::kWaterSlideMgrPhaseOffset);
+  if (phase == 3u) {
+    native60_waterslide::audio_voice_cooldown_hold.Reset();
+    if (!native60_waterslide::phase3_sim_ran_this_call) {
+      return;
+    }
+    __imp__sub_826AA728(ctx, base);
+    return;
+  }
+  const uint32_t cd_addr =
+      doax2::kWaterSlideAudioStateAddr + doax2::kWaterSlideAudioVoiceCooldownOffset;
+  if (const auto pre = native60_waterslide::audio_voice_cooldown_hold.Begin(
+          REX_LOAD_U32(cd_addr))) {
+    REX_STORE_U32(cd_addr, *pre);
+  }
+  __imp__sub_826AA728(ctx, base);
+  if (const auto post = native60_waterslide::audio_voice_cooldown_hold.End(
+          REX_LOAD_U32(cd_addr))) {
+    REX_STORE_U32(cd_addr, *post);
+  }
+}
+
+REX_HOOK_RAW(sub_82668EB0) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_82668EB0");
+  if (Native60WaterSlideScaled(base)) {
+    ctx.r4.u64 = doax2::ScaleAudioFadeFrames60(ctx.r4.u32);
+  }
+  __imp__sub_82668EB0(ctx, base);
+}
+
+REX_HOOK_RAW(sub_82431348) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_82431348");
+  if (!Native60WaterSlideScaled(base)) {
+    native60_waterslide::cam_cut_blend_hold.Reset();
+    __imp__sub_82431348(ctx, base);
+    return;
+  }
+  if (const auto pre = native60_waterslide::cam_cut_blend_hold.Begin(
+          REX_LOAD_U32(doax2::kWaterSlideCamCutBlendTimerAddr))) {
+    REX_STORE_U32(doax2::kWaterSlideCamCutBlendTimerAddr, *pre);
+  }
+  __imp__sub_82431348(ctx, base);
+  if (const auto post = native60_waterslide::cam_cut_blend_hold.End(
+          REX_LOAD_U32(doax2::kWaterSlideCamCutBlendTimerAddr))) {
+    REX_STORE_U32(doax2::kWaterSlideCamCutBlendTimerAddr, *post);
+  }
 }
 
 // Menu / UI transitions (title options popup, write watch log 472): a
@@ -2827,6 +2646,15 @@ REX_HOOK_RAW(sub_824C4450) {
   if (Native60IsWindowTransition(obj) && REX_LOAD_U32(obj + 8) == 1) {
     const uint32_t state = REX_LOAD_U32(obj + 0);
     if (state == 0 || state == 1 || state == 3 || state == 4) Native60DoubleInlineTransition(base, obj);
+  } else if (obj == 0x833BC450u &&
+             float(REXCVAR_GET(doax2_native60_tick_scale)) == 0.5f &&
+             (Native60PoolHoppingActive(base) || REX_LOAD_U32(0x833B7454u) == 2u)) {
+    const auto doubled = doax2::PoolDoubleInlineTextOutDuration(
+        REX_LOAD_U32(obj + 0u), REX_LOAD_U32(obj + 8u),
+        int16_t(REX_LOAD_U16(obj + 12u)), int16_t(REX_LOAD_U16(obj + 14u)));
+    if (doubled) {
+      REX_STORE_U16(obj + 14u, *doubled);
+    }
   }
   const uint32_t state_before = REX_LOAD_U32(obj + 0);
   const uint32_t lr = uint32_t(ctx.lr);
@@ -2851,75 +2679,16 @@ REX_HOOK_RAW(sub_824C4450) {
                 Native60LoadFloat(base, obj + 16), per_update, lr);
 }
 
-// Pool Hopping (minigame 2, camera modes 3/10/8): the minigame fiber
-// 826999F0 sets up its state at 83952DE0 (826955E0) and then calls
-// 82695940(state) once per update. Its timers all step by +-1 per update
-// (intro/outro lengths, the partner's hops, how long the hop button is held,
-// the minigame clock +18340 and the pads' motion pairs, logs 026/027), so at
-// 60 FPS the whole minigame ran at double speed and short taps read as long
-// hops. Every word of the state block that stepped by +-1 on this update and
-// the previous one (a running counter) is held back on every other step;
-// one-off changes (hop counts, phase changes) are never held, and neither is
-// a countdown reaching zero.
-REX_EXTERN(__imp__sub_82695940);
-REX_HOOK_RAW(sub_82695940) {
-  constexpr uint32_t kState = 0x83952DE0, kWords = 0x5000 / 4;
-  const bool scaled = float(REXCVAR_GET(doax2_native60_tick_scale)) == 0.5f && ctx.r3.u32 == kState;
-  if (!scaled) {
-    __imp__sub_82695940(ctx, base);
-    return;
-  }
-  Native60MarkMinigameUpdate();
-  static std::array<uint32_t, kWords> before{};
-  static std::array<int8_t, kWords> last_step{};  // +-1 when the word stepped by +-1 last update
-  static std::array<bool, kWords> hold{};
-  static uint64_t calls = 0, held_total = 0;
-  for (uint32_t i = 0; i < kWords; ++i) before[i] = REX_LOAD_U32(kState + i * 4);
-  __imp__sub_82695940(ctx, base);
-  uint32_t held = 0;
-  for (uint32_t i = 0; i < kWords; ++i) {
-    const uint32_t now = REX_LOAD_U32(kState + i * 4);
-    const int32_t delta = int32_t(now - before[i]);
-    const int8_t step = delta == 1 ? 1 : delta == -1 ? -1 : 0;
-    const bool running = step != 0 && last_step[i] == step;
-    last_step[i] = step;
-    if (!running) {
-      hold[i] = false;
-      continue;
-    }
-    if (step == -1 && now == 0) continue;  // whatever is due at zero fires once
-    hold[i] = !hold[i];
-    if (!hold[i]) continue;
-    REX_STORE_U32(kState + i * 4, before[i]);
-    ++held;
-  }
-  held_total += held;
-  ++calls;
-  if (REXCVAR_GET(doax2_native60_counter_scan) && (calls <= 3 || calls % 60 == 0)) {
-    static const auto start = std::chrono::steady_clock::now();
-    const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    REXLOG_INFO("DOAX2 native60 pool hopping: t={:.3f} calls={} held_now={} held_total={} clock={} "
-                "camera_mode={} engine_frame={}",
-                t, calls, held, held_total, int32_t(REX_LOAD_U32(kState + 18340)),
-                Native60SceneIndex(base) < 8 && REX_LOAD_U32(0x839BC0F0 + 928)
-                    ? REX_LOAD_U32(REX_LOAD_U32(0x839BC0F0 + 928) + Native60SceneIndex(base) * 4144 + 3580)
-                    : 0u,
-                Doax2EngineFrameCount());
-  }
-}
-
 void ReportNative60GameStep(uint8_t* base) {
   native60_popup_scan::Update(base);
-  Native60SlideSmoothing();
-  Native60SlideOutroTrace(base);
-  Native60SlideFlickerTrace(base);
-  if (native60_slide_main_frame != ~0ull && Doax2EngineFrameCount() - native60_slide_main_frame >= 2)
-    Native60SlideFlushMidpoints(base);
+  if (!Native60WaterSlideActive(base)) {
+    native60_waterslide::FlushMidpoint(base);
+    native60_waterslide::ResetAll();
+  }
   ApplyNative60JetIntroPacing(base);
   if (REXCVAR_GET(doax2_native60_counter_scan)) {
     Native60JetCameraDump(base);
     Native60JetIntroDump(base);
-    Native60SlideDumpTick(base);
     Native60JetIntroRateScan(base);
     Native60JetTransitionScan(base);
     Native60CountModeUpdate(base);
@@ -3733,8 +3502,7 @@ REX_HOOK_RAW(sub_82421CF8) {
                       "track_offset={} wait={} limit={} engine_frame={}",
                       index / 2, track - scene_object, wait.start, limit,
                       Doax2EngineFrameCount());
-      } else if ((wait.authored && Native60JetRaceActive()) ||
-                 (native60_slide_sim_frame != ~0ull && Doax2EngineFrameCount() - native60_slide_sim_frame <= 4)) {
+      } else if (wait.authored && Native60JetRaceActive()) {
         const float delta = remaining_before - remaining;
         if (delta > 0.0f && delta <= 1.01f)
           REX_STORE_U32(track + 136,
@@ -4279,7 +4047,6 @@ DOAX2_NATIVE60_POS_PROBE(sub_8242AD90)
 DOAX2_NATIVE60_POS_PROBE(sub_8242D1B8)
 DOAX2_NATIVE60_POS_PROBE(sub_8242F0D0)
 DOAX2_NATIVE60_POS_PROBE(sub_82430E30)
-DOAX2_NATIVE60_POS_PROBE(sub_82431348)
 DOAX2_NATIVE60_POS_PROBE(sub_82441148)
 DOAX2_NATIVE60_POS_PROBE(sub_82441438)
 DOAX2_NATIVE60_POS_PROBE(sub_82441A60)
@@ -4373,24 +4140,28 @@ DOAX2_NATIVE60_POS_PROBE(sub_8250BEB0)
 DOAX2_NATIVE60_POS_PROBE(sub_8250D530)
 DOAX2_NATIVE60_POS_PROBE(sub_8250D7A0)
 DOAX2_NATIVE60_POS_PROBE(sub_8250DF88)
-DOAX2_NATIVE60_POS_PROBE(sub_8250E260)
+REX_EXTERN(__imp__sub_8250E260);
+REX_HOOK_RAW(sub_8250E260) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8250E260");
+  const uint32_t player = ctx.r3.u32;
+  const bool scaled = Native60PoolsideScaled(base) && player < 4u;
+  const uint32_t cd_addr = 0x83426FD0u + player * 116u + 75u;
+  const int8_t before = scaled ? int8_t(REX_LOAD_U8(cd_addr)) : int8_t(0);
+  __imp__sub_8250E260(ctx, base);
+  if (scaled) {
+    const int8_t after = int8_t(REX_LOAD_U8(cd_addr));
+    const int8_t paced = doax2::PaceFlagsFootstepCooldown(before, after);
+    if (paced != after) {
+      REX_STORE_U8(cd_addr, uint8_t(paced));
+    }
+  }
+}
 DOAX2_NATIVE60_POS_PROBE(sub_8250E7A0)
 DOAX2_NATIVE60_POS_PROBE(sub_8250EAB0)
 DOAX2_NATIVE60_POS_PROBE(sub_8250F890)
 DOAX2_NATIVE60_POS_PROBE(sub_8250FA38)
 DOAX2_NATIVE60_POS_PROBE(sub_8250FC50)
 DOAX2_NATIVE60_POS_PROBE(sub_8250FE28)
-// Root-motion step 82510218(player): adds the animation's root-motion delta
-// for this update (83426FD0 + player*116: local x/y/z, cleared afterwards),
-// rotated by the facing, to the player position (833B8520 + player*152
-// +12/+16/+20). In Beach Flags the animation leaves that delta at zero on the
-// update where the run motion loops/switches and doubles it on the next, or
-// sometimes just doubles it (log 217/223), so the girls stall and jump about
-// three times a second (also at 30 FPS); the race camera follows the runner.
-// During steady running in Beach Flags: a zero delta takes the previous
-// delta and the doubled one gives it back; a lone double step keeps one step
-// and feeds the extra back over the next 8 updates (total travel unchanged).
-inline std::atomic<uint64_t> native60_flags_frame{~0ull};
 REX_EXTERN(__imp__sub_82510218);
 REX_HOOK_RAW(sub_82510218) {
   struct Player {
@@ -4413,6 +4184,7 @@ REX_HOOK_RAW(sub_82510218) {
     __imp__sub_82510218(ctx, base);
     return;
   }
+  const auto rm_cfg = doax2::FlagsRootMotionConfig(Native60BeachFlagsScaled(base));
   Player& p = players[player];
   const uint32_t delta = 0x83426FD0 + player * 116;
   float x = Native60LoadFloat(base, delta), z = Native60LoadFloat(base, delta + 8);
@@ -4420,11 +4192,11 @@ REX_HOOK_RAW(sub_82510218) {
   const float last = std::sqrt(p.last_x * p.last_x + p.last_z * p.last_z);
   bool steady_steps = last > 0;
   for (float s : p.steps)
-    steady_steps = steady_steps && s >= 0.02f && s <= 0.3f && std::fabs(s - last) <= 0.4f * last;
+    steady_steps = steady_steps && s >= rm_cfg.min_step && s <= rm_cfg.max_step &&
+                   std::fabs(s - last) <= 0.4f * last;
   const float along = last > 0 ? (x * p.last_x + z * p.last_z) / (last * last) : 0.0f;
   bool record = true;
   if (p.carry) {
-    // Give back the carried step from the doubled delta, if it came.
     p.carry = false;
     const float carried = p.carry_x * p.carry_x + p.carry_z * p.carry_z;
     const float catch_up = x * p.carry_x + z * p.carry_z;
@@ -4434,7 +4206,7 @@ REX_HOOK_RAW(sub_82510218) {
       ++unwinds;
     }
     p.steady = 1;
-  } else if (x == 0.0f && z == 0.0f && p.steady >= 3 && steady_steps) {
+  } else if (x == 0.0f && z == 0.0f && p.steady >= rm_cfg.min_steady_carry && steady_steps) {
     x = p.last_x;
     z = p.last_z;
     p.carry = true;
@@ -4445,26 +4217,25 @@ REX_HOOK_RAW(sub_82510218) {
     if (++fixes <= 6 || fixes % 200 == 0)
       REXLOG_INFO("DOAX2 native60 root motion stall carried: player={} step=({:.4f},{:.4f}) "
                   "fixes={} unwinds={} spreads={}", player, x, z, fixes, unwinds, spreads);
-  } else if (p.steady >= 2 && steady_steps && !p.spread_left && along > 1.6f &&
-             along < 2.6f) {
-    constexpr uint32_t kSpread = 8;
-    p.spread_x = (x - p.last_x) / kSpread;
-    p.spread_z = (z - p.last_z) / kSpread;
-    p.spread_left = kSpread;
+  } else if (p.steady >= rm_cfg.min_steady_spread && steady_steps && !p.spread_left &&
+             along > 1.6f && along < 2.6f) {
+    p.spread_x = (x - p.last_x) / float(rm_cfg.spread_frames);
+    p.spread_z = (z - p.last_z) / float(rm_cfg.spread_frames);
+    p.spread_left = rm_cfg.spread_frames;
     x = p.last_x;
     z = p.last_z;
     p.steady = 0;
     record = false;
     if (++spreads <= 6 || spreads % 200 == 0)
       REXLOG_INFO("DOAX2 native60 root motion double step spread: player={} extra=({:.4f},{:.4f}) "
-                  "spreads={}", player, p.spread_x * kSpread, p.spread_z * kSpread, spreads);
+                  "spreads={}", player, p.spread_x * float(rm_cfg.spread_frames),
+                  p.spread_z * float(rm_cfg.spread_frames), spreads);
   } else if (p.spread_left) {
     x += p.spread_x;
     z += p.spread_z;
     --p.spread_left;
   }
   if (record) {
-    // History uses the corrected single step (after undoing a carry).
     p.steps = {p.steps[1], p.steps[2], std::sqrt(x * x + z * z)};
     p.last_x = x;
     p.last_z = z;
@@ -4667,7 +4438,6 @@ DOAX2_NATIVE60_POS_PROBE(sub_82691FE0)
 DOAX2_NATIVE60_POS_PROBE(sub_826923A0)
 DOAX2_NATIVE60_POS_PROBE(sub_826931C8)
 DOAX2_NATIVE60_POS_PROBE(sub_826965F8)
-DOAX2_NATIVE60_POS_PROBE(sub_826966F0)
 DOAX2_NATIVE60_POS_PROBE(sub_82696FE0)
 DOAX2_NATIVE60_POS_PROBE(sub_82697668)
 DOAX2_NATIVE60_POS_PROBE(sub_82697850)
@@ -4688,7 +4458,6 @@ DOAX2_NATIVE60_POS_PROBE(sub_8269BF60)
 DOAX2_NATIVE60_POS_PROBE(sub_8269C2E8)
 DOAX2_NATIVE60_POS_PROBE(sub_8269C4C8)
 DOAX2_NATIVE60_POS_PROBE(sub_8269CBD0)
-DOAX2_NATIVE60_POS_PROBE(sub_8269D6D0)
 DOAX2_NATIVE60_POS_PROBE(sub_8269DAD0)
 DOAX2_NATIVE60_POS_PROBE(sub_8269DC08)
 DOAX2_NATIVE60_POS_PROBE(sub_8269E078)
@@ -4696,24 +4465,19 @@ DOAX2_NATIVE60_POS_PROBE(sub_8269E118)
 DOAX2_NATIVE60_POS_PROBE(sub_8269E560)
 DOAX2_NATIVE60_POS_PROBE(sub_8269E750)
 DOAX2_NATIVE60_POS_PROBE(sub_8269E878)
-DOAX2_NATIVE60_POS_PROBE(sub_8269E930)
 DOAX2_NATIVE60_POS_PROBE(sub_8269ED40)
 DOAX2_NATIVE60_POS_PROBE(sub_8269F298)
-DOAX2_NATIVE60_POS_PROBE(sub_8269F5C8)
 DOAX2_NATIVE60_POS_PROBE(sub_8269F9F0)
 DOAX2_NATIVE60_POS_PROBE(sub_8269FBF8)
 DOAX2_NATIVE60_POS_PROBE(sub_826A1560)
 DOAX2_NATIVE60_POS_PROBE(sub_826A16A8)
 DOAX2_NATIVE60_POS_PROBE(sub_826A1830)
 DOAX2_NATIVE60_POS_PROBE(sub_826A1FD8)
-DOAX2_NATIVE60_POS_PROBE(sub_826A3550)
-DOAX2_NATIVE60_POS_PROBE(sub_826A39D8)
 DOAX2_NATIVE60_POS_PROBE(sub_826A4040)
 DOAX2_NATIVE60_POS_PROBE(sub_826A43D8)
 DOAX2_NATIVE60_POS_PROBE(sub_826A4630)
 DOAX2_NATIVE60_POS_PROBE(sub_826A7180)
 DOAX2_NATIVE60_POS_PROBE(sub_826A9B60)
-DOAX2_NATIVE60_POS_PROBE(sub_826AA728)
 DOAX2_NATIVE60_POS_PROBE(sub_826AC4C0)
 DOAX2_NATIVE60_POS_PROBE(sub_826AD028)
 DOAX2_NATIVE60_POS_PROBE(sub_826AD190)
@@ -4951,7 +4715,6 @@ DOAX2_NATIVE60_POS_PROBE(sub_8242CBD0)
 DOAX2_NATIVE60_POS_PROBE(sub_8242CEF0)
 DOAX2_NATIVE60_POS_PROBE(sub_8242E050)
 DOAX2_NATIVE60_POS_PROBE(sub_8242E1C8)
-DOAX2_NATIVE60_POS_PROBE(sub_8242E268)
 DOAX2_NATIVE60_POS_PROBE(sub_8242F1E0)
 DOAX2_NATIVE60_POS_PROBE(sub_8242F250)
 DOAX2_NATIVE60_POS_PROBE(sub_824300C0)
@@ -5024,23 +4787,16 @@ DOAX2_NATIVE60_POS_PROBE(sub_8243FA18)
 DOAX2_NATIVE60_POS_PROBE(sub_8243FC98)
 DOAX2_NATIVE60_POS_PROBE(sub_8243FEC0)
 
-DOAX2_NATIVE60_POS_PROBE(sub_826984E0)
 DOAX2_NATIVE60_POS_PROBE(sub_82698670)
 DOAX2_NATIVE60_POS_PROBE(sub_826987A0)
-DOAX2_NATIVE60_POS_PROBE(sub_82698838)
-DOAX2_NATIVE60_POS_PROBE(sub_82698900)
 DOAX2_NATIVE60_POS_PROBE(sub_82699008)
-DOAX2_NATIVE60_POS_PROBE(sub_826992D0)
 DOAX2_NATIVE60_POS_PROBE(sub_826994C8)
 DOAX2_NATIVE60_POS_PROBE(sub_82699514)
 DOAX2_NATIVE60_POS_PROBE(sub_82699518)
-DOAX2_NATIVE60_POS_PROBE(sub_82699578)
-DOAX2_NATIVE60_POS_PROBE(sub_82699698)
 DOAX2_NATIVE60_POS_PROBE(sub_826999F0)
 DOAX2_NATIVE60_POS_PROBE(sub_82699A58)
 DOAX2_NATIVE60_POS_PROBE(sub_82699C28)
 DOAX2_NATIVE60_POS_PROBE(sub_82699CC0)
-DOAX2_NATIVE60_POS_PROBE(sub_82699EF0)
 DOAX2_NATIVE60_POS_PROBE(sub_82699F60)
 DOAX2_NATIVE60_POS_PROBE(sub_8269A338)
 DOAX2_NATIVE60_POS_PROBE(sub_8269A520)
@@ -5054,10 +4810,8 @@ DOAX2_NATIVE60_POS_PROBE(sub_8269AE50)
 DOAX2_NATIVE60_POS_PROBE(sub_8269AEC8)
 DOAX2_NATIVE60_POS_PROBE(sub_8269B268)
 DOAX2_NATIVE60_POS_PROBE(sub_8269B7A0)
-DOAX2_NATIVE60_POS_PROBE(sub_8269B7B0)
 DOAX2_NATIVE60_POS_PROBE(sub_8269B988)
 DOAX2_NATIVE60_POS_PROBE(sub_8269B9A8)
-DOAX2_NATIVE60_POS_PROBE(sub_8269B9C8)
 DOAX2_NATIVE60_POS_PROBE(sub_8269BDD0)
 DOAX2_NATIVE60_POS_PROBE(sub_8269C220)
 DOAX2_NATIVE60_POS_PROBE(sub_8269CFC0)
@@ -5067,7 +4821,6 @@ DOAX2_NATIVE60_POS_PROBE(sub_8269D430)
 DOAX2_NATIVE60_POS_PROBE(sub_8269D550)
 DOAX2_NATIVE60_POS_PROBE(sub_8269DA70)
 DOAX2_NATIVE60_POS_PROBE(sub_8269DE38)
-DOAX2_NATIVE60_POS_PROBE(sub_8269E7F0)
 DOAX2_NATIVE60_POS_PROBE(sub_8269F0A8)
 DOAX2_NATIVE60_POS_PROBE(sub_8269F3A8)
 DOAX2_NATIVE60_POS_PROBE(sub_8269F488)
@@ -5085,33 +4838,9 @@ DOAX2_NATIVE60_POS_PROBE(sub_826A2610)
 DOAX2_NATIVE60_POS_PROBE(sub_826A2EF0)
 DOAX2_NATIVE60_POS_PROBE(sub_826A32C8)
 DOAX2_NATIVE60_POS_PROBE(sub_826A33B8)
-// Pool Slide transform helpers (census: 826A34C8 runs ~10x per update after
-// the first landing at 60 vs ~0.1 at 30). Diagnostics: per-caller counts
-// (lr and the caller's own return address) during the slide session.
-inline void Native60SlideXformLog(const char* name, const PPCContext& ctx, uint8_t* base) {
-  if (!REXCVAR_GET(doax2_native60_counter_scan) || !Native60SlideActive()) return;
-  const uint32_t lr = uint32_t(ctx.lr);
-  const uint32_t back = REX_LOAD_U32(ctx.r1.u32);
-  const uint32_t lr2 = back >= 0x40000000 ? REX_LOAD_U32(back - 8) : 0;
-  static std::mutex mutex;
-  static std::map<std::pair<uint32_t, uint32_t>, uint64_t> counts;
-  static uint64_t total = 0, lines = 0;
-  std::lock_guard lock(mutex);
-  const uint64_t n = ++counts[{lr, lr2}];
-  ++total;
-  if ((n <= 3 || (n & (n - 1)) == 0) && lines++ < 400)
-    REXLOG_INFO("DOAX2 native60 slide xform {}: frame={} sim={} lr={:08X} lr2={:08X} n={} total={} f1={:.4g} r3={:X} r4={:X}",
-                name, Doax2EngineFrameCount(), native60_slide_sim_frame == Doax2EngineFrameCount() ? 1 : 0,
-                lr, lr2, n, total, ctx.f1.f64, ctx.r3.u32, ctx.r4.u32);
-}
-// Audio runtime parameter setters (diagnostics, Pool Slide robotic water
-// sound): 82715158(obj, list{u8 count, (u8 index, f32 value)*}, immediate)
-// sets variable targets (immediate also snaps the current value); 82724E68
-// (obj, list{u8 count, (u8 index, u32 value)*}) forwards to sub-objects.
-// Logged in windows of 90 updates every 600 updates of the slide session.
 inline uint64_t native60_slide_audio_origin = 0;
 inline void Native60SlideAudioParamLog(const char* name, const PPCContext& ctx, uint8_t* base, bool floats) {
-  if (!REXCVAR_GET(doax2_native60_counter_scan) || !Native60SlideActive()) return;
+  if (!REXCVAR_GET(doax2_native60_counter_scan) || !Native60WaterSlideActive(base)) return;
   const uint64_t frame = Doax2EngineFrameCount();
   if (native60_slide_audio_origin == 0 || frame - native60_slide_audio_origin > 100000)
     native60_slide_audio_origin = frame;
@@ -5131,7 +4860,7 @@ inline void Native60SlideAudioParamLog(const char* name, const PPCContext& ctx, 
       values += fmt::format(" {}={:08X}", index, raw);
   }
   REXLOG_INFO("DOAX2 native60 slide audio {}: frame={} sim={} lr={:08X} obj={:08X} imm={} n={}{}",
-              name, frame, native60_slide_sim_frame == frame ? 1 : 0, uint32_t(ctx.lr), ctx.r3.u32,
+              name, frame, native60_waterslide::phase3_sim_frame == frame ? 1 : 0, uint32_t(ctx.lr), ctx.r3.u32,
               floats ? ctx.r5.u32 & 0xFF : 0, count, values);
 }
 REX_EXTERN(__imp__sub_82715158);
@@ -5209,7 +4938,7 @@ inline void Close() {
 }
 inline void Capture(uint8_t* base, uint32_t samples) {
   if (!REXCVAR_GET(doax2_native60_counter_scan)) return;
-  const bool active = Native60SlideActive();
+  const bool active = Native60WaterSlideActive(base);
   std::lock_guard lock(mutex);
   if (!active) {
     if (wav && ++inactive > 400) Close();
@@ -5243,25 +4972,19 @@ inline void Capture(uint8_t* base, uint32_t samples) {
   std::fwrite(out, sizeof(out), 1, wav);
   data_bytes += sizeof(out);
   const uint64_t frame = Doax2EngineFrameCount();
-  const uint8_t sim = native60_slide_sim_frame == frame ? 1 : 0;
+  const uint8_t sim = native60_waterslide::phase3_sim_frame == frame ? 1 : 0;
   std::fwrite(&frame, 8, 1, frames);
   std::fwrite(&sim, 1, 1, frames);
 }
-}  // namespace native60_audio_capture
+}
 REX_EXTERN(__imp__sub_827147F8);
 REX_HOOK_RAW(sub_827147F8) {
-  // r4 = buffer context; the samples pointer is at [r4 - 8 + 28] (see 827147F8).
   if (ctx.r4.u32)
     native60_audio_capture::Capture(base, REX_LOAD_U32(ctx.r4.u32 - 8 + 28));
   __imp__sub_827147F8(ctx, base);
 }
-// Rare audio engine / XAudio2 calls (diagnostics, Pool Slide): the doubled
-// water loop (16.00 ms echo in the captured mix, onset at the first landing)
-// means the loop is started twice on consecutive updates. Every call of the
-// audio functions the census sees < 0.7x per update is logged during the
-// slide session with update number, sim flag, thread, caller chain and args.
 inline void Native60RareAudioLog(const char* name, const PPCContext& ctx, uint8_t* base) {
-  if (!REXCVAR_GET(doax2_native60_counter_scan) || !Native60SlideActive()) return;
+  if (!REXCVAR_GET(doax2_native60_counter_scan) || !Native60WaterSlideActive(base)) return;
   static std::atomic<uint32_t> lines{0};
   if (lines.fetch_add(1) >= 30000) return;
   const uint32_t back = REX_LOAD_U32(ctx.r1.u32);
@@ -5270,7 +4993,7 @@ inline void Native60RareAudioLog(const char* name, const PPCContext& ctx, uint8_
   const uint32_t lr3 = back2 >= 0x40000000 ? REX_LOAD_U32(back2 - 8) : 0;
   const uint64_t frame = Doax2EngineFrameCount();
   REXLOG_INFO("DOAX2 native60 rare audio {}: frame={} sim={} tid={} lr={:08X} lr2={:08X} lr3={:08X} r3={:08X} r4={:08X} r5={:08X} r6={:08X} f1={:.4g}",
-              name, frame, native60_slide_sim_frame == frame ? 1 : 0, uint32_t(gettid()), uint32_t(ctx.lr),
+              name, frame, native60_waterslide::phase3_sim_frame == frame ? 1 : 0, uint32_t(gettid()), uint32_t(ctx.lr),
               lr2, lr3, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.f1.f64);
 }
 #define DOAX2_NATIVE60_RARE_AUDIO(name) \
@@ -5413,7 +5136,7 @@ REX_HOOK_RAW(sub_82668CC8) {
   }
   const bool half = float(REXCVAR_GET(doax2_native60_tick_scale)) == 0.5f;
   const bool skip = repeat && half && dedupe_on;
-  if (REXCVAR_GET(doax2_native60_counter_scan) && (Native60SlideActive() || repeat)) {
+  if (REXCVAR_GET(doax2_native60_counter_scan) && (Native60WaterSlideActive(base) || repeat)) {
     static std::atomic<uint32_t> lines{0};
     if (lines.fetch_add(1) < 4000) {
       const uint32_t back = REX_LOAD_U32(ctx.r1.u32);
@@ -5423,7 +5146,7 @@ REX_HOOK_RAW(sub_82668CC8) {
       const uint32_t back3 = back2 >= 0x40000000 ? REX_LOAD_U32(back2) : 0;
       const uint32_t lr4 = back3 >= 0x40000000 ? REX_LOAD_U32(back3 - 8) : 0;
       REXLOG_INFO("DOAX2 native60 emitter play: frame={} sim={} emitter={:08X} sound={:X}/{:X} handle={:08X} repeat={} skipped={} lr={:08X} lr2={:08X} lr3={:08X} lr4={:08X}",
-                  frame, native60_slide_sim_frame == frame ? 1 : 0, emitter, bank, cue,
+                  frame, native60_waterslide::phase3_sim_frame == frame ? 1 : 0, emitter, bank, cue,
                   emitter >= 0x40000000 ? REX_LOAD_U32(emitter + 52) : 0, repeat ? 1 : 0, skip ? 1 : 0,
                   uint32_t(ctx.lr), lr2, lr3, lr4);
     }
@@ -5490,15 +5213,15 @@ inline void Request(const char* name, PPCContext& ctx, uint8_t* base, F&& call) 
                   "handle={:08X} lr={:08X}",
                   name, frame, int32_t(event), variant, volume, repeat ? 1 : 0, skip ? 1 : 0, ctx.r3.u32, lr);
   }
-  if (REXCVAR_GET(doax2_native60_counter_scan) && (Native60SlideActive() || skip)) {
+  if (REXCVAR_GET(doax2_native60_counter_scan) && (Native60WaterSlideActive(base) || skip)) {
     static std::atomic<uint32_t> lines{0};
     if (lines.fetch_add(1) < 6000)
       REXLOG_INFO("DOAX2 native60 sound event {}: frame={} sim={} event={} variant={:X} vol={:.3g} repeat={} skipped={} handle={:08X} lr={:08X}",
-                  name, frame, native60_slide_sim_frame == frame ? 1 : 0, int32_t(event), variant, volume,
+                  name, frame, native60_waterslide::phase3_sim_frame == frame ? 1 : 0, int32_t(event), variant, volume,
                   repeat ? 1 : 0, skip ? 1 : 0, ctx.r3.u32, lr);
   }
 }
-}  // namespace native60_sound_events
+}
 REX_EXTERN(__imp__sub_826676A0);
 REX_EXTERN(__imp__sub_82666DA0);
 REX_HOOK_RAW(sub_826676A0) {
@@ -5506,16 +5229,6 @@ REX_HOOK_RAW(sub_826676A0) {
 }
 REX_HOOK_RAW(sub_82666DA0) {
   native60_sound_events::Request("82666DA0", ctx, base, [&] { __imp__sub_82666DA0(ctx, base); });
-}
-REX_EXTERN(__imp__sub_826A3440);
-REX_EXTERN(__imp__sub_826A34C8);
-REX_HOOK_RAW(sub_826A3440) {
-  Native60SlideXformLog("826A3440", ctx, base);
-  __imp__sub_826A3440(ctx, base);
-}
-REX_HOOK_RAW(sub_826A34C8) {
-  Native60SlideXformLog("826A34C8", ctx, base);
-  __imp__sub_826A34C8(ctx, base);
 }
 DOAX2_NATIVE60_POS_PROBE(sub_826A7F90)
 DOAX2_NATIVE60_POS_PROBE(sub_826A8238)
@@ -5545,211 +5258,137 @@ DOAX2_NATIVE60_POS_PROBE(sub_826A9FE8)
 DOAX2_NATIVE60_POS_PROBE(sub_826AA2C0)
 DOAX2_NATIVE60_POS_PROBE(sub_826AA650)
 
-// Beach Flags run stutter (log 217 dump, F10 bursts): runners move by their
-// run motion's root travel, but on the update where that motion loops or
-// switches (pose record +76 frame reset, runner +52 motion id change) the
-// runner's movement is exactly zero and the next update moves twice as far.
-// Pose root (+12/+20) stalls with it, and the race camera aims at the runner
-// one update later, so the whole view jerks every ~20 updates (also at 30
-// FPS). Carry the previous update's movement into the stalled update and take
-// it back out of the catch-up, so the runner ends at the same place without
-// the stall. Runner k: *(8398A4A0+32) + k*192 (+0/+8 position x/z, +32/+40
-// displacement x/z); pose record k: 834271A0 + k*288 (+12/+20 root x/z).
-struct Native60FlagsRootMotion {
-  uint32_t runners = 0;
-  std::array<std::array<float, 6>, 2> before{};
-};
-constexpr std::array<uint32_t, 6> kNative60FlagsRunnerFields = {0, 8, 32, 40, 12, 20};
-inline bool Native60FlagsRunnerField(uint32_t i) { return i < 4; }
-uint32_t Native60FlagsFieldAddress(uint32_t runners, uint32_t k, uint32_t i) {
-  return Native60FlagsRunnerField(i) ? runners + k * 192 + kNative60FlagsRunnerFields[i]
-                                     : 0x834271A0 + k * 288 + kNative60FlagsRunnerFields[i];
+namespace native60_flags {
+static std::array<doax2::FlagsCpuTimerHold60, 2> cpu_timer_holds{};
+static doax2::FlagsPayoutRollerCadence60 payout_roller{};
+static doax2::FlagsStepHold60 payout_wait_hold{};
+static thread_local bool banner_mid_valid = false;
+static thread_local float banner_mid = 0.0f;
+static thread_local uint32_t banner_game = 0u;
 }
-Native60FlagsRootMotion Native60FlagsRootMotionBegin(uint8_t* base) {
-  Native60FlagsRootMotion state;
-  const uint32_t runners = REX_LOAD_U32(0x8398A4A0 + 32);
-  if (runners < 0x40000000 || runners >= 0xA0000000) return state;
-  state.runners = runners;
-  for (uint32_t k = 0; k < 2; ++k)
-    for (uint32_t i = 0; i < 6; ++i)
-      state.before[k][i] = Native60LoadFloat(base, Native60FlagsFieldAddress(runners, k, i));
-  return state;
-}
-void Native60FlagsRootMotionEnd(uint8_t* base, const Native60FlagsRootMotion& state) {
-  struct Runner {
-    uint32_t runners = 0;
-    float last_dx = 0, last_dz = 0;  // previous update's movement
-    float carry_dx = 0, carry_dz = 0;
-    bool carry = false;
-    // Lengths of the last three normal (uncorrected) running steps; a stall
-    // is only corrected during steady running (log 219: carrying the
-    // pre-race placement jumps diverged and lost the camera).
-    std::array<float, 3> steps{};
-    uint32_t steady = 0;
-    // Some motion switches instead move a double step with no stall; the
-    // extra step is removed there and fed back over the next updates.
-    float spread_dx = 0, spread_dz = 0;
-    uint32_t spread_left = 0;
-  };
-  static std::array<Runner, 2> runners_state;
-  static uint64_t fixes = 0, unwinds = 0, spreads = 0;
-  if (!state.runners) return;
-  for (uint32_t k = 0; k < 2; ++k) {
-    Runner& r = runners_state[k];
-    if (r.runners != state.runners) r = Runner{state.runners};
-    const auto load = [&](uint32_t i) {
-      return Native60LoadFloat(base, Native60FlagsFieldAddress(state.runners, k, i));
-    };
-    const auto add = [&](uint32_t i, float delta) {
-      const uint32_t address = Native60FlagsFieldAddress(state.runners, k, i);
-      REX_STORE_U32(address, std::bit_cast<uint32_t>(Native60LoadFloat(base, address) + delta));
-    };
-    const float dx = load(0) - state.before[k][0];
-    const float dz = load(1) - state.before[k][1];
-    if (r.carry) {
-      // Undo the carried step from the catch-up (only if it actually came).
-      r.carry = false;
-      const float catch_up = dx * r.carry_dx + dz * r.carry_dz;
-      const float carried = r.carry_dx * r.carry_dx + r.carry_dz * r.carry_dz;
-      if (carried > 0 && catch_up > 1.5f * carried && catch_up < 3.0f * carried) {
-        for (uint32_t i : {0u, 2u, 4u}) add(i, -r.carry_dx);
-        for (uint32_t i : {1u, 3u, 5u}) add(i, -r.carry_dz);
-        r.last_dx = dx - r.carry_dx;
-        r.last_dz = dz - r.carry_dz;
-        ++unwinds;
-      } else {
-        r.last_dx = dx;
-        r.last_dz = dz;
-      }
-      r.steps = {r.steps[1], r.steps[2],
-                 std::sqrt(r.last_dx * r.last_dx + r.last_dz * r.last_dz)};
-      r.steady = 1;
-      continue;
-    }
-    if (r.spread_left) {
-      // Feed back a removed extra step in small pieces (keeps total travel).
-      for (uint32_t i : {0u, 2u, 4u}) add(i, r.spread_dx);
-      for (uint32_t i : {1u, 3u, 5u}) add(i, r.spread_dz);
-      --r.spread_left;
-    }
-    const float step = std::sqrt(dx * dx + dz * dz);
-    const float last = std::sqrt(r.last_dx * r.last_dx + r.last_dz * r.last_dz);
-    bool steady_steps = true;
-    for (float s : r.steps)
-      steady_steps = steady_steps && s >= 0.02f && s <= 0.3f && std::fabs(s - last) <= 0.4f * last;
-    const bool steady = r.steady >= 3 && steady_steps;
-    const float along = last > 0 ? (dx * r.last_dx + dz * r.last_dz) / (last * last) : 0.0f;
-    if (r.steady >= 2 && steady_steps && !r.spread_left && along > 1.6f && along < 2.6f &&
-        step < 2.6f * last) {
-      // Double step without a stall: remove the extra step now, spread it
-      // over the next 8 updates.
-      constexpr uint32_t kSpread = 8;
-      const float extra_dx = dx - r.last_dx, extra_dz = dz - r.last_dz;
-      for (uint32_t i : {0u, 2u, 4u}) add(i, -extra_dx);
-      for (uint32_t i : {1u, 3u, 5u}) add(i, -extra_dz);
-      r.spread_dx = extra_dx / kSpread;
-      r.spread_dz = extra_dz / kSpread;
-      r.spread_left = kSpread;
-      ++spreads;
-      if (spreads <= 6 || spreads % 100 == 0)
-        REXLOG_INFO("DOAX2 native60 flags run double step spread: runner={} extra=({:.4f},{:.4f}) "
-                    "spreads={}", k, extra_dx, extra_dz, spreads);
-      r.steady = 0;
-      continue;  // last step stays the steady one
-    }
-    if (dx == 0.0f && dz == 0.0f && steady &&
-        load(4) == state.before[k][4] && load(5) == state.before[k][5]) {
-      // Stalled update during steady running: apply the previous movement now.
-      for (uint32_t i : {0u, 2u, 4u}) add(i, r.last_dx);
-      for (uint32_t i : {1u, 3u, 5u}) add(i, r.last_dz);
-      r.carry = true;
-      r.carry_dx = r.last_dx;
-      r.carry_dz = r.last_dz;
-      r.steady = 0;
-      if (++fixes <= 6 || fixes % 100 == 0)
-        REXLOG_INFO("DOAX2 native60 flags run stall carried: runner={} step=({:.4f},{:.4f}) "
-                    "fixes={} unwinds={}", k, r.last_dx, r.last_dz, fixes, unwinds);
-      continue;
-    }
-    r.steps = {r.steps[1], r.steps[2], step};
-    r.steady = std::min<uint32_t>(r.steady + 1, 1000);
-    r.last_dx = dx;
-    r.last_dz = dz;
-  }
-}
+
 REX_EXTERN(__imp__sub_826AC790);
 REX_HOOK_RAW(sub_826AC790) {
-  // Beach Flags scripted camera 8398A4A0: +16/+20 are float clocks that
-  // advance exactly 1.0 per call regardless of the game step; 82427430
-  // evaluates the race camera from +16. Advance them by the step instead.
-  constexpr uint32_t kFlagsCamera = 0x8398A4A0;
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826AC790");
+  const uint32_t game = ctx.r3.u32;
   Native60NoteFiberContext(base, "826AC790 flags camera clock");
-  const bool scaled = float(REXCVAR_GET(doax2_native60_tick_scale)) == 0.5f &&
-                      !Native60InScriptFiber(base);
-  const float clock_a = Native60LoadFloat(base, kFlagsCamera + 16);
-  const float clock_b = Native60LoadFloat(base, kFlagsCamera + 20);
-  Native60ObjectDeltaBegin(base, native60_flags_a, ctx.r3.u32);
-  native60_flags_frame.store(Doax2EngineFrameCount(), std::memory_order_relaxed);
+  Native60MarkBeachFlagsFrame();
+  const bool scaled = Native60BeachFlagsScaled(base) && game >= 0x40000000u;
+  const bool paused =
+      doax2::FlagsIsPaused(REX_LOAD_U8(0x833B8515u), REX_LOAD_U8(0x833B4C68u));
+  doax2::FlagsClockPreAdjust clock_pre{};
+  if (scaled) {
+    const uint32_t state = REX_LOAD_U32(game + 0u);
+    const uint32_t next = REX_LOAD_U32(game + 4u);
+    if (!paused) {
+      if (state != 4u || next != 4u) {
+        for (auto& h : native60_flags::cpu_timer_holds) {
+          h.Reset();
+        }
+      }
+      if (state != 6u || next != 6u) {
+        native60_flags::payout_roller.Reset();
+        native60_flags::payout_wait_hold.Reset();
+      }
+    }
+    const float clock_a = Native60LoadFloat(base, game + 16u);
+    const float clock_b = Native60LoadFloat(base, game + 20u);
+    clock_pre = doax2::FlagsStateClockBegin(state, next, clock_a, clock_b, paused);
+    if (clock_pre.clock_a) {
+      REX_STORE_U32(game + 16u, std::bit_cast<uint32_t>(*clock_pre.clock_a));
+    }
+    if (clock_pre.clock_b) {
+      REX_STORE_U32(game + 20u, std::bit_cast<uint32_t>(*clock_pre.clock_b));
+    }
+  } else {
+    for (auto& h : native60_flags::cpu_timer_holds) {
+      h.Reset();
+    }
+    native60_flags::payout_roller.Reset();
+    native60_flags::payout_wait_hold.Reset();
+  }
+  native60_flags::banner_mid_valid = false;
+  native60_flags::banner_mid = 0.0f;
+  native60_flags::banner_game = game;
+  Native60ObjectDeltaBegin(base, native60_flags_a, game);
   __imp__sub_826AC790(ctx, base);
   Native60ObjectDeltaEnd(base, native60_flags_a);
+  if (scaled && !paused) {
+    const float after_a = Native60LoadFloat(base, game + 16u);
+    const float after_b = Native60LoadFloat(base, game + 20u);
+    const auto clock_post = doax2::FlagsStateClockEnd(clock_pre, after_a, after_b);
+    uint32_t corrected = 0u;
+    if (clock_post.clock_a) {
+      REX_STORE_U32(game + 16u, std::bit_cast<uint32_t>(*clock_post.clock_a));
+      ++corrected;
+    }
+    if (clock_post.clock_b) {
+      REX_STORE_U32(game + 20u, std::bit_cast<uint32_t>(*clock_post.clock_b));
+      ++corrected;
+    }
+    if (native60_flags::banner_mid_valid) {
+      const float banner_after = Native60LoadFloat(base, game + 164u);
+      if (const auto paced =
+              doax2::FlagsBannerTimerHalve60(native60_flags::banner_mid, banner_after)) {
+        REX_STORE_U32(game + 164u, std::bit_cast<uint32_t>(*paced));
+        ++corrected;
+      }
+    }
+    static uint64_t calls = 0;
+    if (corrected && (++calls <= 4 || calls % 600 == 0))
+      REXLOG_INFO("DOAX2 native60 flags camera clock halved: calls={} "
+                  "clock={} corrected={}", calls,
+                  Native60LoadFloat(base, game + 16u), corrected);
+  }
+  native60_flags::banner_mid_valid = false;
+  native60_flags::banner_game = 0u;
   Native60FlagsCameraDump(base);
-  if (!scaled) return;
-  uint32_t corrected = 0;
-  if (Native60LoadFloat(base, kFlagsCamera + 16) == clock_a + 1.0f) {
-    REX_STORE_U32(kFlagsCamera + 16, std::bit_cast<uint32_t>(clock_a + 0.5f));
-    ++corrected;
-  }
-  if (Native60LoadFloat(base, kFlagsCamera + 20) == clock_b + 1.0f) {
-    REX_STORE_U32(kFlagsCamera + 20, std::bit_cast<uint32_t>(clock_b + 0.5f));
-    ++corrected;
-  }
-  static uint64_t calls = 0;
-  if (corrected && (++calls <= 4 || calls % 600 == 0))
-    REXLOG_INFO("DOAX2 native60 flags camera clock halved: calls={} "
-                "clock={} corrected={}", calls,
-                Native60LoadFloat(base, kFlagsCamera + 16), corrected);
 }
-// Beach Flags runner power gauge (runner +156), 826AFAE0: each call
-// subtracts a tiered decay; human runners (+116 == 0) add +160 per button
-// press, CPU runners add their AI gain *(+176)+32 every call. At 60 Hz the
-// decay and the CPU gain ran twice as fast (log 161 vs 159: the CPU runner
-// sprinted ~37% faster than the player). With the base speed scaled, halve
-// the CPU's net per-call change; for humans pre-credit half the decay so
-// presses keep their full value.
+
 float Native60FlagsGaugeDecay(uint8_t* base, float value) {
-  constexpr uint32_t table = 0x821CB16C;  // lis -32227, addi -20116
-  if (value < Native60LoadFloat(base, 0x820BD90C))           // -9972 const
+  constexpr uint32_t table = 0x821CB16C;
+  if (value < Native60LoadFloat(base, 0x820BD90C))
     return Native60LoadFloat(base, table - 172);
   if (value < Native60LoadFloat(base, table + 13112))
-    return Native60LoadFloat(base, 0x82064494);                // 17556 const
+    return Native60LoadFloat(base, 0x82064494);
   if (value < Native60LoadFloat(base, table + 0))
     return Native60LoadFloat(base, table + 13132);
   return Native60LoadFloat(base, table + 9604);
 }
-// 826AE108 (race step) decrements each CPU runner's decision countdown at
-// runner +164 once per call and re-rolls a random delay at zero, so CPU
-// decisions ran twice as often at 60 Hz (CPU still ~17-50% faster than the
-// player after the gauge fix, log 163). Hold the decrement on alternate calls.
+
 REX_EXTERN(__imp__sub_826AE108);
 REX_HOOK_RAW(sub_826AE108) {
   const uint32_t game = ctx.r3.u32;
   Native60NoteFiberContext(base, "826AE108 flags race step");
-  const bool scaled = float(REXCVAR_GET(doax2_native60_tick_scale)) == 0.5f &&
-                      game >= 0x40000000 && !Native60InScriptFiber(base);
-  const uint32_t runners = scaled ? REX_LOAD_U32(game + 32) : 0;
-  std::array<uint32_t, 2> before{};
-  if (runners >= 0x40000000)
-    for (uint32_t i = 0; i < 2; ++i) before[i] = REX_LOAD_U32(runners + i * 192 + 164);
+  const bool scaled = Native60BeachFlagsScaled(base) && game >= 0x40000000u;
+  const uint32_t runners = scaled ? REX_LOAD_U32(game + 32u) : 0u;
+  std::array<bool, 2> tracked{};
+  if (runners >= 0x40000000u) {
+    for (uint32_t i = 0u; i < 2u; ++i) {
+      const uint32_t runner = runners + i * 192u;
+      if (REX_LOAD_U32(runner + 116u) != 0u) {
+        tracked[i] = true;
+        const uint32_t cur = REX_LOAD_U32(runner + 164u);
+        if (const auto pre = native60_flags::cpu_timer_holds[i].Begin(cur)) {
+          REX_STORE_U32(runner + 164u, *pre);
+        }
+      } else {
+        native60_flags::cpu_timer_holds[i].Reset();
+      }
+    }
+  }
   __imp__sub_826AE108(ctx, base);
-  if (runners < 0x40000000) return;
-  static bool hold = false;
-  hold = !hold;
-  if (!hold) return;
-  for (uint32_t i = 0; i < 2; ++i) {
-    const uint32_t runner = runners + i * 192;
-    if (REX_LOAD_U32(runner + 116) == 0) continue;  // human runner
-    if (REX_LOAD_U32(runner + 164) == before[i] - 1)
-      REX_STORE_U32(runner + 164, before[i]);
+  if (runners >= 0x40000000u) {
+    for (uint32_t i = 0u; i < 2u; ++i) {
+      if (!tracked[i]) {
+        continue;
+      }
+      const uint32_t runner = runners + i * 192u;
+      const uint32_t after = REX_LOAD_U32(runner + 164u);
+      if (const auto post = native60_flags::cpu_timer_holds[i].End(after)) {
+        REX_STORE_U32(runner + 164u, *post);
+      }
+    }
   }
 }
 
@@ -5757,36 +5396,70 @@ REX_EXTERN(__imp__sub_826AFAE0);
 REX_HOOK_RAW(sub_826AFAE0) {
   const uint32_t runner = ctx.r3.u32;
   Native60NoteFiberContext(base, "826AFAE0 flags gauge");
-  if (float(REXCVAR_GET(doax2_native60_tick_scale)) != 0.5f ||
-      runner < 0x40000000 || Native60InScriptFiber(base)) {
+  if (!Native60BeachFlagsScaled(base) || runner < 0x40000000u) {
     __imp__sub_826AFAE0(ctx, base);
     return;
   }
-  const bool cpu = REX_LOAD_U32(runner + 116) != 0;
-  const float before = Native60LoadFloat(base, runner + 156);
-  if (!cpu) {
-    const float decay = Native60FlagsGaugeDecay(base, before);
-    if (std::isfinite(decay))
-      REX_STORE_U32(runner + 156, std::bit_cast<uint32_t>(before + decay * 0.5f));
-  }
+  const bool cpu = REX_LOAD_U32(runner + 116u) != 0u;
+  const float before = Native60LoadFloat(base, runner + 156u);
+  const float decay = Native60FlagsGaugeDecay(base, before);
   __imp__sub_826AFAE0(ctx, base);
-  if (cpu) {
-    const float after = Native60LoadFloat(base, runner + 156);
-    float net = after - before;
-    // Optional difficulty: scale only the CPU's gain (net + decay), never its
-    // decay, so a weaker CPU just builds less speed.
-    const float strength = float(REXCVAR_GET(doax2_native60_flags_cpu_strength));
-    const float decay = Native60FlagsGaugeDecay(base, before);
-    if (strength > 0.0f && strength < 1.0f && std::isfinite(decay) && net + decay > 0.0f)
-      net = (net + decay) * strength - decay;
-    if (std::isfinite(after))
-      REX_STORE_U32(runner + 156, std::bit_cast<uint32_t>(before + net * 0.5f));
+  const float after = Native60LoadFloat(base, runner + 156u);
+  const float strength = float(REXCVAR_GET(doax2_native60_flags_cpu_strength));
+  const float paced = doax2::PaceFlagsGauge60(before, after, decay, strength, cpu);
+  if (std::isfinite(paced) && paced != after) {
+    REX_STORE_U32(runner + 156u, std::bit_cast<uint32_t>(paced));
   }
   static uint64_t calls = 0;
   if (++calls <= 4 || calls % 1200 == 0)
     REXLOG_INFO("DOAX2 native60 flags gauge: calls={} cpu={} before={} "
                 "after={}", calls, cpu, before,
-                Native60LoadFloat(base, runner + 156));
+                Native60LoadFloat(base, runner + 156u));
+}
+
+REX_EXTERN(__imp__sub_826AB1B8);
+REX_HOOK_RAW(sub_826AB1B8) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826AB1B8");
+  if (ctx.r3.u32 == doax2::kFlagsPayoutRollerAddr) {
+    if (Native60BeachFlagsScaled(base)) {
+      const uint32_t row_count = REX_LOAD_U32(doax2::kFlagsPayoutRollerAddr + 4u);
+      const uint32_t row_idx = REX_LOAD_U32(doax2::kFlagsPayoutRollerAddr + 16u);
+      if (native60_flags::payout_roller.ShouldSkipTick(row_idx, row_count, ctx.r4.u32)) {
+        return;
+      }
+    } else {
+      native60_flags::payout_roller.Reset();
+    }
+  }
+  __imp__sub_826AB1B8(ctx, base);
+}
+
+REX_EXTERN(__imp__sub_826AB488);
+REX_HOOK_RAW(sub_826AB488) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826AB488");
+  const uint32_t game = ctx.r3.u32;
+  if (game != doax2::kFlagsGameAddr || !Native60BeachFlagsScaled(base)) {
+    native60_flags::payout_wait_hold.Reset();
+    __imp__sub_826AB488(ctx, base);
+    return;
+  }
+  const uint32_t sub = REX_LOAD_U32(doax2::kFlagsPayoutSubStateAddr);
+  const bool track = (REX_LOAD_U32(game + 148u) == 0u) && (sub == 0u || sub == 2u);
+  if (track) {
+    const uint32_t cur = REX_LOAD_U32(doax2::kFlagsPayoutWaitTimerAddr);
+    if (const auto pre = native60_flags::payout_wait_hold.Begin(cur)) {
+      REX_STORE_U32(doax2::kFlagsPayoutWaitTimerAddr, *pre);
+    }
+  } else {
+    native60_flags::payout_wait_hold.Reset();
+  }
+  __imp__sub_826AB488(ctx, base);
+  if (track) {
+    const uint32_t after = REX_LOAD_U32(doax2::kFlagsPayoutWaitTimerAddr);
+    if (const auto post = native60_flags::payout_wait_hold.End(after)) {
+      REX_STORE_U32(doax2::kFlagsPayoutWaitTimerAddr, *post);
+    }
+  }
 }
 
 // Region statistics: per-word change count and mean float delta per call,
@@ -5884,25 +5557,27 @@ REX_HOOK_RAW(sub_826ABE00) {
 
 REX_EXTERN(__imp__sub_826ACB20);
 REX_HOOK_RAW(sub_826ACB20) {
-  Native60MarkMinigameUpdate();
-  {
-    const auto prior = native60_flags_keyframe;
-    native60_flags_keyframe = {};
-    if (float(REXCVAR_GET(doax2_native60_tick_scale)) == 0.5f &&
-        ctx.r3.u32 >= 0x40000000) {
-      const float clock = Native60LoadFloat(base, ctx.r3.u32 + 16);
-      // Next keyframe exists while int(clock) <= 119 (index int(clock) - 1).
-      if (std::isfinite(clock) && clock >= 1.0f && clock < 120.0f)
-        native60_flags_keyframe = {true, clock - std::floor(clock)};
+  const uint32_t game = ctx.r3.u32;
+  const auto prior_keyframe = native60_flags_keyframe;
+  native60_flags_keyframe = {};
+  bool clamped_clock = false;
+  float saved_clock = 0.0f;
+  if (Native60BeachFlagsScaled(base) && game >= 0x40000000u) {
+    const uint32_t state = REX_LOAD_U32(game + 0u);
+    const float clock = Native60LoadFloat(base, game + 16u);
+    const auto plan = doax2::FlagsKeyframeEvalPlan(state, clock);
+    if (plan.clamp_clock_to_one) {
+      saved_clock = clock;
+      clamped_clock = true;
+      REX_STORE_U32(game + 16u, std::bit_cast<uint32_t>(1.0f));
+    } else if (plan.blend_active) {
+      native60_flags_keyframe = {true, plan.fraction};
     }
-    (void)prior;
   }
-  // Beach Flags game object (r3) and its 192-byte runner records (+32).
   static std::array<Native60RegionStats, 5> regions = {{
       {"flags_game"}, {"runner0"}, {"runner1"}, {"runner2"}, {"runner3"}}};
   const bool probe = REXCVAR_GET(doax2_native60_counter_scan) &&
-                     ctx.r3.u32 >= 0x40000000;
-  const uint32_t game = ctx.r3.u32;
+                     game >= 0x40000000u;
   const uint32_t runners = probe ? REX_LOAD_U32(game + 32) : 0;
   // Measure update-to-update (previous call to this call) so changes made
   // anywhere in the frame are included.
@@ -5954,9 +5629,16 @@ REX_HOOK_RAW(sub_826ACB20) {
       for (uint32_t i = 0; i < 4; ++i)
         regions[1 + i].Begin(base, runners + i * 192, 48);
   }
-  Native60ObjectDeltaBegin(base, native60_flags_b, ctx.r3.u32);
+  Native60ObjectDeltaBegin(base, native60_flags_b, game);
   __imp__sub_826ACB20(ctx, base);
-  native60_flags_keyframe = {};
+  native60_flags_keyframe = prior_keyframe;
+  if (clamped_clock) {
+    REX_STORE_U32(game + 16u, std::bit_cast<uint32_t>(saved_clock));
+  }
+  if (game >= 0x40000000u && game == native60_flags::banner_game) {
+    native60_flags::banner_mid = Native60LoadFloat(base, game + 164u);
+    native60_flags::banner_mid_valid = true;
+  }
   Native60ObjectDeltaEnd(base, native60_flags_b);
   // Stutter trace: per-update runner displacement (+32) while it changes,
   // 30 samples per line, first 240 moving updates of each session.
@@ -6691,7 +6373,7 @@ REX_HOOK_RAW(sub_8250DCF0) {
   Native60WriterProbeScope native60_probe_scope(base, "sub_8250DCF0");
   const uint32_t player = ctx.r3.u32;
   const uint32_t layer = ctx.r4.u32;
-  if (Native60TugScaled(base) && player < 4u && native60_tug::ValidGuestPtr(layer)) {
+  if (Native60PoolsideScaled(base) && player < 4u && native60_tug::ValidGuestPtr(layer)) {
     const uint8_t req = REX_LOAD_U8(0x8342CA10u + player);
     if (req != 0u) {
       REX_STORE_U16(layer + 44u, doax2::TugDoubleDurationU16(uint16_t(req)));
@@ -6712,7 +6394,7 @@ REX_HOOK_RAW(sub_8250D5F8) {
   Native60WriterProbeScope native60_probe_scope(base, "sub_8250D5F8");
   static std::array<doax2::TugStepHold60, 4> d5f8_holds = {{{true}, {true}, {true}, {true}}};
   const uint32_t player = ctx.r3.u32;
-  if (!Native60TugScaled(base) || player >= 4u) {
+  if (!Native60PoolsideScaled(base) || player >= 4u) {
     if (player < 4u) d5f8_holds[player].Reset();
     __imp__sub_8250D5F8(ctx, base);
     return;
@@ -6734,7 +6416,7 @@ REX_HOOK_RAW(sub_825EEF00) {
   Native60WriterProbeScope native60_probe_scope(base, "sub_825EEF00");
   static std::mutex splash_mutex;
   static doax2::TugSplashHistory60 splash_history;
-  if (!Native60TugScaled(base)) {
+  if (!Native60PoolsideScaled(base)) {
     std::lock_guard lock(splash_mutex);
     splash_history.Reset();
     __imp__sub_825EEF00(ctx, base);
@@ -6771,7 +6453,7 @@ REX_HOOK_RAW(sub_825EEF00) {
 REX_EXTERN(__imp__sub_824DABF0);
 REX_HOOK_RAW(sub_824DABF0) {
   const uint32_t params = ctx.r5.u32;
-  const bool scaled = Native60TugScaled(base) && native60_tug::ValidGuestPtr(params);
+  const bool scaled = Native60PoolsideScaled(base) && native60_tug::ValidGuestPtr(params);
   uint16_t orig_frames = 0u;
   uint16_t orig_delay = 0u;
   if (scaled) {
@@ -6794,7 +6476,7 @@ REX_HOOK_RAW(sub_824DABF0) {
 REX_EXTERN(__imp__sub_824FF258);
 REX_HOOK_RAW(sub_824FF258) {
   static doax2::TugStepHold60 card_hold{false};
-  if (!Native60TugScaled(base)) {
+  if (!Native60PoolsideScaled(base)) {
     card_hold.Reset();
     __imp__sub_824FF258(ctx, base);
     return;
@@ -6814,7 +6496,7 @@ inline void PaceTugBannerTick(
     uint8_t* base,
     void (*fn)(PPCContext&, uint8_t*)) {
   static std::array<doax2::TugBannerPairedHold60, 2> banner_holds{};
-  if (!Native60TugScaled(base)) {
+  if (!Native60PoolsideScaled(base)) {
     for (auto& h : banner_holds) {
       h.Reset();
     }
@@ -6868,7 +6550,7 @@ REX_HOOK_RAW(sub_824F40D0) {
 REX_EXTERN(__imp__sub_826B2890);
 REX_HOOK_RAW(sub_826B2890) {
   static doax2::TugWaterWipePacer60 wipe_pacer{};
-  if (!Native60TugScaled(base)) {
+  if (!Native60PoolsideScaled(base)) {
     wipe_pacer.Reset();
     __imp__sub_826B2890(ctx, base);
     return;
@@ -7244,7 +6926,9 @@ REX_HOOK_RAW(sub_82513930) {
   }
   if (float(REXCVAR_GET(doax2_native60_tick_scale)) != 0.5f ||
       !(Native60JetRaceActive() || Native60VolleyballActive(base) ||
-        Native60TugOfWarActive(base))) {
+        Native60TugOfWarActive(base) || Native60ButtBattleActive(base) ||
+        Native60PoolHoppingActive(base) || Native60BeachFlagsActive(base) ||
+        Native60WaterSlideActive(base))) {
     __imp__sub_82513930(ctx, base);
     return;
   }
@@ -7475,32 +7159,51 @@ DOAX2_NATIVE60_BISECT_HOOK(sub_82638CE0, 4)
 DOAX2_NATIVE60_BISECT_HOOK(sub_826328D8, 4)
 DOAX2_NATIVE60_BISECT_HOOK(sub_82513158, 5)
 
-// Butt Battle (camera mode 11): 8269A070(game = 83CAF200) runs once per
-// update from the minigame fiber (82699CC0). Its state block counts per
-// update (logs 243/245, scan widened to 833-83C): +0x10 frames in phase
-// (the intro/READY-GO cut the 180-entry intro shot after 91 updates), +0x70
-// a match clock, and the CPU/move cooldowns +0x264, +0x274, +0x284..+0x2A0
-// tick 1 per update while active, so the whole minigame and the CPU ran at
-// double speed. Hold every other +-1 step of each (per counter), never a
-// step that reaches zero (an action due at zero must fire exactly once).
 REX_EXTERN(__imp__sub_8269A070);
 REX_HOOK_RAW(sub_8269A070) {
   Native60WriterProbeScope native60_probe_scope(base, "sub_8269A070");
-  constexpr std::array<uint32_t, 12> kOffsets = {0x10, 0x70, 0x264, 0x274, 0x284, 0x288,
-                                                 0x28C, 0x290, 0x294, 0x298, 0x29C, 0x2A0};
+  static doax2::ButtPhaseTimerHold60 phase_hold{};
   const uint32_t game = ctx.r3.u32;
-  const bool scaled = float(REXCVAR_GET(doax2_native60_tick_scale)) == 0.5f &&
-                      game >= 0x40000000 && game < 0xA0000000;
-  std::array<uint32_t, kOffsets.size()> before{};
-  if (scaled)
-    for (size_t i = 0; i < kOffsets.size(); ++i) before[i] = REX_LOAD_U32(game + kOffsets[i]);
-  const int32_t phase_pre = game >= 0x40000000 && game < 0xA0000000
-                                ? int32_t(REX_LOAD_U32(game + 0x10)) : 0;
+  const bool valid_game = (game == 0x83CAF200u);
+  if (valid_game && REX_LOAD_U32(game) != 0u) {
+    Native60MarkButtBattleFrame();
+  }
+  const bool scaled = valid_game && Native60ButtBattleScaled(base);
+  const bool paused =
+      REX_LOAD_U8(0x833B8515u) == 1u || REX_LOAD_U8(0x833B4C68u) == 1u;
+  const int32_t phase_pre = valid_game ? int32_t(REX_LOAD_U32(game + 0x10u)) : 0;
+  bool track_phase = false;
+  if (!scaled) {
+    phase_hold.Reset();
+  } else if (!paused) {
+    const uint32_t state_before = REX_LOAD_U32(game + 4u);
+    const uint32_t next_state_before = REX_LOAD_U32(game + 8u);
+    track_phase = true;
+    if (state_before != next_state_before) {
+      phase_hold.Reset();
+    } else {
+      uint32_t trigger_k = 0u;
+      if (state_before == 1u) {
+        trigger_k = 45u;
+      } else if (state_before == 2u) {
+        trigger_k = REX_LOAD_U32(game + 0x14u);
+      } else if (state_before == 4u) {
+        trigger_k = 49u;
+      }
+      if (const auto pre = phase_hold.Begin(state_before, uint32_t(phase_pre), trigger_k)) {
+        REX_STORE_U32(game + 0x10u, *pre);
+      }
+    }
+  }
   __imp__sub_8269A070(ctx, base);
-  if (REXCVAR_GET(doax2_native60_counter_scan) && game >= 0x40000000 && game < 0xA0000000) {
-    // Timeline (diagnostics): game state (+4) and each girl's battle record
-    // action fields (+128/+132/+136 of game + 208*p) with wall time, to
-    // compare durations against the 30 FPS reference mode.
+  if (track_phase) {
+    const uint32_t state_after = REX_LOAD_U32(game + 4u);
+    const uint32_t phase_after = REX_LOAD_U32(game + 0x10u);
+    if (const auto post = phase_hold.End(state_after, phase_after)) {
+      REX_STORE_U32(game + 0x10u, *post);
+    }
+  }
+  if (REXCVAR_GET(doax2_native60_counter_scan) && valid_game) {
     static const auto start = std::chrono::steady_clock::now();
     static std::array<uint32_t, 7> last{};
     static uint64_t lines = 0;
@@ -7522,21 +7225,739 @@ REX_HOOK_RAW(sub_8269A070) {
       last = now;
     }
   }
-  if (!scaled) return;
-  static std::array<bool, kOffsets.size()> hold{};
-  static uint64_t calls = 0, held = 0;
-  for (size_t i = 0; i < kOffsets.size(); ++i) {
-    const uint32_t now = REX_LOAD_U32(game + kOffsets[i]);
-    const int32_t delta = int32_t(now - before[i]);
-    if (delta != 1 && !(delta == -1 && now != 0)) continue;
-    hold[i] = !hold[i];
-    if (!hold[i]) continue;
-    REX_STORE_U32(game + kOffsets[i], before[i]);
-    ++held;
+}
+
+REX_EXTERN(__imp__sub_8269D6D0);
+REX_HOOK_RAW(sub_8269D6D0) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8269D6D0");
+  static std::array<doax2::ButtInputBuffer16, 2> input_buffers{};
+  const uint32_t game = ctx.r3.u32;
+  const uint32_t player = ctx.r4.u32;
+  if (game != 0x83CAF200u || !Native60ButtBattleScaled(base) ||
+      REX_LOAD_U32(game + 4u) != 3u || player >= 2u) {
+    for (auto& buf : input_buffers) {
+      buf.Reset();
+    }
+    __imp__sub_8269D6D0(ctx, base);
+    return;
   }
-  if (++calls <= 4 || calls % 1800 == 0)
-    REXLOG_INFO("DOAX2 native60 butt battle counters held: calls={} held={} phase_frames={} clock={}",
-                calls, held, int32_t(REX_LOAD_U32(game + 0x10)), int32_t(REX_LOAD_U32(game + 0x70)));
+  const uint32_t buf_x = game + 644u + 32u * player;
+  const uint32_t buf_y = game + 708u + 32u * player;
+  auto& shadow = input_buffers[player];
+  shadow.BeforeShift(int32_t(REX_LOAD_U32(buf_x)), int32_t(REX_LOAD_U32(buf_y)));
+  __imp__sub_8269D6D0(ctx, base);
+  const auto projected =
+      shadow.AfterSample(int32_t(REX_LOAD_U32(buf_x)), int32_t(REX_LOAD_U32(buf_y)));
+  if (projected) {
+    REX_STORE_U32(buf_x + 28u, uint32_t(projected->first));
+    REX_STORE_U32(buf_y + 28u, uint32_t(projected->second));
+  }
+}
+
+REX_EXTERN(__imp__sub_8269B9C8);
+REX_HOOK_RAW(sub_8269B9C8) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8269B9C8");
+  static doax2::ButtFloatMidpointState60 float_state{};
+  const uint32_t game = ctx.r3.u32;
+  if (game != 0x83CAF200u || !Native60ButtBattleScaled(base)) {
+    float_state.Reset();
+    __imp__sub_8269B9C8(ctx, base);
+    return;
+  }
+  const bool phys_enabled = (REX_LOAD_U32(game + 48u) != 0u);
+  auto read_state = [base, game]() -> doax2::ButtFloatPhysicsState {
+    return {
+        Native60LoadFloat(base, game + 68u),
+        Native60LoadFloat(base, game + 116u),
+        Native60LoadFloat(base, game + 80u),
+        Native60LoadFloat(base, game + 88u),
+        Native60LoadFloat(base, game + 96u),
+        Native60LoadFloat(base, game + 100u),
+    };
+  };
+  auto write_state = [base, game](const doax2::ButtFloatPhysicsState& s) {
+    REX_STORE_U32(game + 68u, std::bit_cast<uint32_t>(s.y));
+    REX_STORE_U32(game + 116u, std::bit_cast<uint32_t>(s.vy));
+    REX_STORE_U32(game + 80u, std::bit_cast<uint32_t>(s.rot_x));
+    REX_STORE_U32(game + 88u, std::bit_cast<uint32_t>(s.rot_z));
+    REX_STORE_U32(game + 96u, std::bit_cast<uint32_t>(s.vel_x));
+    REX_STORE_U32(game + 100u, std::bit_cast<uint32_t>(s.vel_z));
+  };
+  const auto cur = read_state();
+  float_state.SyncExternalState(cur, phys_enabled);
+  if (!phys_enabled) {
+    __imp__sub_8269B9C8(ctx, base);
+    return;
+  }
+  if (float_state.IsHoldTick()) {
+    write_state(float_state.ConsumeHoldTick());
+    return;
+  }
+  doax2::ButtFloatPhysicsState sim_before = cur;
+  if (const auto prepared = float_state.PrepareSimInput()) {
+    sim_before = *prepared;
+    write_state(sim_before);
+  }
+  __imp__sub_8269B9C8(ctx, base);
+  const auto sim_after = read_state();
+  write_state(float_state.CommitSimStep(sim_before, sim_after));
+}
+
+REX_EXTERN(__imp__sub_8269E7F0);
+REX_HOOK_RAW(sub_8269E7F0) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8269E7F0");
+  const uint32_t speed_ptr = ctx.r6.u32;
+  const bool scaled = Native60ButtBattleScaled(base) && native60_tug::ValidGuestPtr(speed_ptr);
+  int32_t orig_speed = 0;
+  int32_t paced_speed = 0;
+  if (scaled) {
+    orig_speed = int32_t(REX_LOAD_U32(speed_ptr));
+    paced_speed = doax2::ButtPaceYawStep(orig_speed);
+    if (paced_speed != orig_speed) {
+      REX_STORE_U32(speed_ptr, uint32_t(paced_speed));
+    }
+  }
+  __imp__sub_8269E7F0(ctx, base);
+  if (scaled && paced_speed != orig_speed) {
+    if (int32_t(REX_LOAD_U32(speed_ptr)) == paced_speed) {
+      REX_STORE_U32(speed_ptr, uint32_t(orig_speed));
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_8269E930);
+REX_HOOK_RAW(sub_8269E930) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8269E930");
+  static std::array<doax2::ButtStepHold60, 2> ai_cd_holds{};
+  static std::array<doax2::ButtAiReactionEdge60, 2> reaction_edges{};
+  const uint32_t game = ctx.r3.u32;
+  if (game != 0x83CAF200u || !Native60ButtBattleScaled(base) ||
+      REX_LOAD_U32(game + 24u) != 0u) {
+    for (auto& h : ai_cd_holds) {
+      h.Reset();
+    }
+    for (auto& r : reaction_edges) {
+      r.Reset();
+    }
+    __imp__sub_8269E930(ctx, base);
+    return;
+  }
+  std::array<bool, 2> track_cd{false, false};
+  std::array<bool, 2> masked_opp_phase{false, false};
+  std::array<uint32_t, 2> masked_addr{0u, 0u};
+  for (uint32_t p = 0u; p < 2u; ++p) {
+    const bool is_cpu = (REX_LOAD_U8(0x833B8520u + p * 152u) != 0u);
+    if (!is_cpu) {
+      ai_cd_holds[p].Reset();
+      reaction_edges[p].Reset();
+      continue;
+    }
+    const uint32_t cd_addr = game + 0x13Cu + p * 208u;
+    const uint32_t cd_before = REX_LOAD_U32(cd_addr);
+    track_cd[p] = true;
+    if (const auto pre = ai_cd_holds[p].Begin(cd_before)) {
+      REX_STORE_U32(cd_addr, *pre);
+    }
+    const uint32_t opp = p ^ 1u;
+    const uint32_t opp_base = game + opp * 208u;
+    const uint32_t opp_action_id = REX_LOAD_U32(opp_base + 128u);
+    const uint32_t opp_action_phase = REX_LOAD_U32(opp_base + 136u);
+    const int32_t opp_anim_frame = int32_t(REX_LOAD_U32(0x834271F0u + opp * 288u));
+    if (reaction_edges[p].ShouldSuppressReaction(opp_action_id, opp_action_phase, opp_anim_frame)) {
+      masked_opp_phase[p] = true;
+      masked_addr[p] = opp_base + 136u;
+      REX_STORE_U32(masked_addr[p], 0u);
+    }
+  }
+  __imp__sub_8269E930(ctx, base);
+  for (uint32_t p = 0u; p < 2u; ++p) {
+    if (masked_opp_phase[p] && REX_LOAD_U32(masked_addr[p]) == 0u) {
+      REX_STORE_U32(masked_addr[p], 1u);
+    }
+    if (track_cd[p]) {
+      const uint32_t cd_addr = game + 0x13Cu + p * 208u;
+      const uint32_t cd_after = REX_LOAD_U32(cd_addr);
+      if (const auto post = ai_cd_holds[p].End(cd_after)) {
+        REX_STORE_U32(cd_addr, *post);
+      }
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_8269B7B0);
+REX_HOOK_RAW(sub_8269B7B0) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8269B7B0");
+  static doax2::ButtStepHold60 payout_hold{};
+  static doax2::ButtOutroExitFadeEdge60 exit_fade_edge{};
+  const uint32_t game = ctx.r3.u32;
+  if (game != 0x83CAF200u || !Native60ButtBattleScaled(base)) {
+    payout_hold.Reset();
+    exit_fade_edge.Reset();
+    __imp__sub_8269B7B0(ctx, base);
+    return;
+  }
+  const uint32_t winner = (REX_LOAD_U32(game + 24u) == 1u) ? 1u : 0u;
+  const uint32_t sub = REX_LOAD_U32(0x8341F9F8u);
+  const bool track_payout = (winner == 0u && (sub == 0u || sub == 2u));
+  if (track_payout) {
+    const uint32_t cur = REX_LOAD_U32(0x8341F984u);
+    if (const auto pre = payout_hold.Begin(cur)) {
+      REX_STORE_U32(0x8341F984u, *pre);
+    }
+  } else {
+    payout_hold.Reset();
+  }
+  const uint32_t anim_frame_addr = 0x834271F0u + winner * 288u;
+  const uint32_t total_frames_addr = 0x83427210u + winner * 288u;
+  const int32_t cur_frame = int32_t(REX_LOAD_U32(anim_frame_addr));
+  const uint16_t total_frames = REX_LOAD_U16(total_frames_addr);
+  const bool mask_exit_fade = exit_fade_edge.ShouldSuppressDuplicateFade(cur_frame, total_frames);
+  const int32_t masked_frame = int32_t(total_frames) - 14;
+  if (mask_exit_fade) {
+    REX_STORE_U32(anim_frame_addr, uint32_t(masked_frame));
+  }
+  __imp__sub_8269B7B0(ctx, base);
+  if (mask_exit_fade && int32_t(REX_LOAD_U32(anim_frame_addr)) == masked_frame) {
+    REX_STORE_U32(anim_frame_addr, uint32_t(cur_frame));
+  }
+  if (track_payout) {
+    const uint32_t after = REX_LOAD_U32(0x8341F984u);
+    if (const auto post = payout_hold.End(after)) {
+      REX_STORE_U32(0x8341F984u, *post);
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_82699EF0);
+REX_HOOK_RAW(sub_82699EF0) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_82699EF0");
+  const uint32_t game = ctx.r3.u32;
+  __imp__sub_82699EF0(ctx, base);
+  if (game == 0x83CAF200u && REX_LOAD_U32(game) != 0u) {
+    Native60MarkButtBattleFrame();
+    if (Native60ButtBattleScaled(base)) {
+      if (const auto doubled = doax2::ButtDoubleHudFadeMax(REX_LOAD_U32(game + 616u))) {
+        REX_STORE_U32(game + 616u, *doubled);
+      }
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_8269F5C8);
+REX_HOOK_RAW(sub_8269F5C8) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8269F5C8");
+  const uint32_t game = ctx.r3.u32;
+  if (game == 0x83CAF200u && Native60ButtBattleScaled(base)) {
+    if (const auto doubled = doax2::ButtDoubleHudFadeMax(REX_LOAD_U32(game + 616u))) {
+      REX_STORE_U32(game + 616u, *doubled);
+    }
+  }
+  __imp__sub_8269F5C8(ctx, base);
+}
+
+namespace native60_poolhop {
+inline doax2::PoolStepHold60 clock_hold{false};
+inline doax2::PoolStepHold60 banner_hold{true};
+inline doax2::PoolPayoutWaitHold60 payout_wait_hold{};
+inline doax2::PoolStepHold60 outro_hold{true};
+inline doax2::PoolStepHold60 start_gate_hold{true};
+inline doax2::PoolLandingLockHold60 landing_lock_hold{};
+inline doax2::PoolRhythmBonusHold60 rhythm_bonus_hold{};
+inline doax2::PoolStepHold60 ai_wait_hold{true};
+inline std::array<doax2::PoolAnimFrameHold60, 2> anim_frame_holds{};
+inline doax2::PoolCpuPadTriggerGuard60 cpu_pad_trigger_guard{};
+inline doax2::PoolPadPacer60 pad_pacer{};
+inline doax2::PoolStepHold60 hud_elapsed_hold{false};
+inline doax2::PoolStepHold60 hud_alpha_hold{false};
+inline doax2::PoolPopupPacer60 popup_pacer{};
+inline doax2::PoolStepHold60 cam_timer_hold{true};
+inline doax2::PoolTallyCadence60 tally_cadence{};
+
+inline void ResetAll() {
+  clock_hold.Reset();
+  banner_hold.Reset();
+  payout_wait_hold.Reset();
+  outro_hold.Reset();
+  start_gate_hold.Reset();
+  landing_lock_hold.Reset();
+  rhythm_bonus_hold.Reset();
+  ai_wait_hold.Reset();
+  for (auto& h : anim_frame_holds) {
+    h.Reset();
+  }
+  cpu_pad_trigger_guard.Reset();
+  pad_pacer.Reset();
+  hud_elapsed_hold.Reset();
+  hud_alpha_hold.Reset();
+  popup_pacer.Reset();
+  cam_timer_hold.Reset();
+  tally_cadence.Reset();
+}
+}
+
+REX_EXTERN(__imp__sub_82695940);
+REX_HOOK_RAW(sub_82695940) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_82695940");
+  const uint32_t state = ctx.r3.u32;
+  if (state == doax2::kPoolHopStateAddr && REX_LOAD_U32(0x8395759Cu) != 0u) {
+    Native60MarkPoolHoppingFrame();
+  }
+  if (state != doax2::kPoolHopStateAddr || !Native60PoolHoppingScaled(base)) {
+    native60_poolhop::ResetAll();
+    __imp__sub_82695940(ctx, base);
+    return;
+  }
+  const bool paused =
+      REX_LOAD_U8(0x833B74B1u) != 0u && REX_LOAD_U32(0x83952DE0u) != 0u;
+  native60_poolhop::clock_hold.Begin(REX_LOAD_U32(0x83957584u));
+  uint32_t banner_before = 0u;
+  bool payout_active_before = false;
+  if (!paused) {
+    banner_before = REX_LOAD_U32(0x839576D8u);
+    if (const auto pre = native60_poolhop::banner_hold.Begin(banner_before)) {
+      REX_STORE_U32(0x839576D8u, *pre);
+    }
+    payout_active_before = (REX_LOAD_U32(0x83957890u) != 0u);
+    if (payout_active_before) {
+      native60_poolhop::payout_wait_hold.Begin(REX_LOAD_U32(0x83957894u));
+    } else {
+      native60_poolhop::payout_wait_hold.Reset();
+    }
+  }
+  __imp__sub_82695940(ctx, base);
+  if (const auto post_clock = native60_poolhop::clock_hold.End(REX_LOAD_U32(0x83957584u))) {
+    REX_STORE_U32(0x83957584u, *post_clock);
+  }
+  if (!paused) {
+    const uint32_t banner_after = REX_LOAD_U32(0x839576D8u);
+    if (banner_after == 31u && banner_before != 32u) {
+      REX_STORE_U32(0x839576D8u,
+                    native60_poolhop::banner_hold.OnInitFallthroughDecrement(banner_after));
+    } else if (const auto post_banner = native60_poolhop::banner_hold.End(banner_after)) {
+      REX_STORE_U32(0x839576D8u, *post_banner);
+    }
+    if (payout_active_before && REX_LOAD_U32(0x83957890u) != 0u) {
+      if (const auto post_payout =
+              native60_poolhop::payout_wait_hold.End(REX_LOAD_U32(0x83957894u))) {
+        REX_STORE_U32(0x83957894u, *post_payout);
+      }
+    } else if (REX_LOAD_U32(0x83957890u) == 0u) {
+      native60_poolhop::payout_wait_hold.Reset();
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_826966F0);
+REX_HOOK_RAW(sub_826966F0) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826966F0");
+  __imp__sub_826966F0(ctx, base);
+  if (Native60PoolHoppingScaled(base)) {
+    const uint32_t t = REX_LOAD_U32(0x83957588u);
+    const uint32_t doubled = doax2::PoolDoublePhaseTimer(t);
+    if (doubled != t) {
+      REX_STORE_U32(0x83957588u, doubled);
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_82696D18);
+REX_HOOK_RAW(sub_82696D18) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_82696D18");
+  __imp__sub_82696D18(ctx, base);
+  if (Native60PoolHoppingScaled(base)) {
+    const uint32_t t = REX_LOAD_U32(0x83957588u);
+    const uint32_t doubled = doax2::PoolDoublePhaseTimer(t);
+    if (doubled != t) {
+      REX_STORE_U32(0x83957588u, doubled);
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_826973B8);
+REX_HOOK_RAW(sub_826973B8) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826973B8");
+  if (!Native60PoolHoppingScaled(base)) {
+    native60_poolhop::outro_hold.Reset();
+    __imp__sub_826973B8(ctx, base);
+    return;
+  }
+  const uint32_t phase_before = REX_LOAD_U32(0x83957588u);
+  const bool track_outro = (phase_before == 0u);
+  if (track_outro) {
+    if (const auto pre = native60_poolhop::outro_hold.Begin(REX_LOAD_U32(0x83957590u))) {
+      REX_STORE_U32(0x83957590u, *pre);
+    }
+  } else {
+    native60_poolhop::outro_hold.Reset();
+  }
+  __imp__sub_826973B8(ctx, base);
+  if (track_outro) {
+    if (const auto post = native60_poolhop::outro_hold.End(REX_LOAD_U32(0x83957590u))) {
+      REX_STORE_U32(0x83957590u, *post);
+    }
+    const uint32_t phase_after = REX_LOAD_U32(0x83957588u);
+    if (phase_after > 1u) {
+      REX_STORE_U32(0x83957588u, doax2::PoolDoublePhaseTimer(phase_after));
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_82696C08);
+REX_HOOK_RAW(sub_82696C08) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_82696C08");
+  const bool track_gate =
+      Native60PoolHoppingScaled(base) && REX_LOAD_U32(0x83952DE4u) != 0u;
+  if (track_gate) {
+    if (const auto pre = native60_poolhop::start_gate_hold.Begin(REX_LOAD_U32(0x8395758Cu))) {
+      REX_STORE_U32(0x8395758Cu, *pre);
+    }
+  } else {
+    native60_poolhop::start_gate_hold.Reset();
+  }
+  __imp__sub_82696C08(ctx, base);
+  if (track_gate) {
+    if (const auto post = native60_poolhop::start_gate_hold.End(REX_LOAD_U32(0x8395758Cu))) {
+      REX_STORE_U32(0x8395758Cu, *post);
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_826932E8);
+REX_HOOK_RAW(sub_826932E8) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826932E8");
+  const uint32_t p0 = ctx.r3.u32;
+  if (p0 != 0x839575A0u || !Native60PoolHoppingScaled(base)) {
+    native60_poolhop::landing_lock_hold.Reset();
+    native60_poolhop::rhythm_bonus_hold.Reset();
+    __imp__sub_826932E8(ctx, base);
+    return;
+  }
+  const uint32_t before_72 = REX_LOAD_U32(p0 + 72u);
+  const uint32_t before_60 = REX_LOAD_U32(p0 + 60u);
+  const uint32_t before_48 = REX_LOAD_U32(p0 + 48u);
+  const uint32_t before_52 = REX_LOAD_U32(p0 + 52u);
+  native60_poolhop::landing_lock_hold.Begin(before_60);
+  __imp__sub_826932E8(ctx, base);
+  const uint32_t after_72 = REX_LOAD_U32(p0 + 72u);
+  if (const auto doubled = doax2::PoolDoubleHoldThreshold(before_72, after_72)) {
+    REX_STORE_U32(p0 + 72u, *doubled);
+  }
+  const auto lock_act = native60_poolhop::landing_lock_hold.End(REX_LOAD_U32(p0 + 60u));
+  if (lock_act.store_lock) {
+    REX_STORE_U32(p0 + 60u, *lock_act.store_lock);
+  }
+  if (lock_act.suppress_landing) {
+    REX_STORE_U32(p0 + 48u, before_48);
+    if (before_52 == 0u) {
+      REX_STORE_U32(p0 + 52u, 0u);
+    }
+    ctx.r3.u64 = 0u;
+  } else {
+    const uint32_t after_52 = REX_LOAD_U32(p0 + 52u);
+    if (const auto paced_52 = native60_poolhop::rhythm_bonus_hold.Step(before_52, after_52)) {
+      REX_STORE_U32(p0 + 52u, *paced_52);
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_826979B8);
+REX_HOOK_RAW(sub_826979B8) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826979B8");
+  const bool scaled = Native60PoolHoppingScaled(base);
+  const bool track_ai =
+      scaled && REX_LOAD_U32(0x83952DE4u) != 0u && REX_LOAD_U32(0x8395758Cu) == 0u;
+  if (track_ai) {
+    if (const auto pre = native60_poolhop::ai_wait_hold.Begin(REX_LOAD_U32(0x83957664u))) {
+      REX_STORE_U32(0x83957664u, *pre);
+    }
+  } else if (!scaled) {
+    native60_poolhop::ai_wait_hold.Reset();
+  }
+  __imp__sub_826979B8(ctx, base);
+  if (track_ai) {
+    if (const auto post = native60_poolhop::ai_wait_hold.End(REX_LOAD_U32(0x83957664u))) {
+      REX_STORE_U32(0x83957664u, *post);
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_826945A0);
+REX_HOOK_RAW(sub_826945A0) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826945A0");
+  const uint32_t player = ctx.r3.u32;
+  __imp__sub_826945A0(ctx, base);
+  if (Native60PoolHoppingScaled(base) &&
+      (player == 0x839575A0u || player == 0x83957628u)) {
+    const auto scaled = doax2::PoolScaleSnapInit(
+        REX_LOAD_U32(player + 116u),
+        Native60LoadFloat(base, player + 104u),
+        Native60LoadFloat(base, player + 108u),
+        Native60LoadFloat(base, player + 112u));
+    if (scaled) {
+      REX_STORE_U32(player + 116u, scaled->frames);
+      REX_STORE_U32(player + 104u, std::bit_cast<uint32_t>(scaled->dx));
+      REX_STORE_U32(player + 108u, std::bit_cast<uint32_t>(scaled->dy));
+      REX_STORE_U32(player + 112u, std::bit_cast<uint32_t>(scaled->dz));
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_826948A0);
+REX_HOOK_RAW(sub_826948A0) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826948A0");
+  const uint32_t player = ctx.r3.u32;
+  const int slot = (player == 0x839575A0u) ? 0 : (player == 0x83957628u) ? 1 : -1;
+  if (slot < 0 || !Native60PoolHoppingScaled(base)) {
+    if (!Native60PoolHoppingScaled(base)) {
+      for (auto& h : native60_poolhop::anim_frame_holds) {
+        h.Reset();
+      }
+      native60_poolhop::cpu_pad_trigger_guard.Reset();
+    }
+    __imp__sub_826948A0(ctx, base);
+    return;
+  }
+  auto& hold = native60_poolhop::anim_frame_holds[size_t(slot)];
+  if (const auto pre_len =
+          hold.Begin(REX_LOAD_U32(player + 36u), REX_LOAD_U32(player + 32u))) {
+    REX_STORE_U32(player + 32u, *pre_len);
+  }
+  __imp__sub_826948A0(ctx, base);
+  const auto act = hold.End(REX_LOAD_U32(player + 36u), REX_LOAD_U32(player + 32u));
+  if (act.restore_anim_len) {
+    REX_STORE_U32(player + 32u, *act.restore_anim_len);
+  }
+  if (act.store_frame) {
+    REX_STORE_U32(player + 36u, *act.store_frame);
+  }
+  if (slot == 1) {
+    native60_poolhop::cpu_pad_trigger_guard.RecordP1AnimStep(act.held);
+  }
+}
+
+REX_EXTERN(__imp__sub_82698838);
+REX_HOOK_RAW(sub_82698838) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_82698838");
+  const bool scaled = Native60PoolHoppingScaled(base);
+  const uint32_t pad = ctx.r4.u32;
+  if (scaled && uint32_t(ctx.lr) == 0x82697BC8u) {
+    if (native60_poolhop::cpu_pad_trigger_guard.ShouldSuppress(
+            REX_LOAD_U16(0x83957644u), REX_LOAD_U32(0x8395764Cu))) {
+      return;
+    }
+  }
+  __imp__sub_82698838(ctx, base);
+  if (scaled) {
+    if (const auto slot = doax2::PoolPadSlotIndex(pad)) {
+      native60_poolhop::pad_pacer.ResetSlot(*slot);
+      if (const auto doubled = doax2::PoolDoublePadBlend(
+              REX_LOAD_U32(pad + 144u), REX_LOAD_U32(pad + 148u))) {
+        REX_STORE_U32(pad + 144u, *doubled);
+        REX_STORE_U32(pad + 148u, *doubled);
+      }
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_82698900);
+REX_HOOK_RAW(sub_82698900) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_82698900");
+  const uint32_t pad = ctx.r4.u32;
+  const auto slot = doax2::PoolPadSlotIndex(pad);
+  if (!Native60PoolHoppingScaled(base) || !slot) {
+    if (!Native60PoolHoppingScaled(base)) {
+      native60_poolhop::pad_pacer.Reset();
+    }
+    __imp__sub_82698900(ctx, base);
+    return;
+  }
+  const uint32_t mode_before = REX_LOAD_U32(pad + 104u);
+  if (mode_before != 0u) {
+    const uint32_t ripple_before = REX_LOAD_U32(0x8398548Cu);
+    const auto pre = native60_poolhop::pad_pacer.BeginActive(
+        *slot, mode_before, REX_LOAD_U32(pad + 80u), REX_LOAD_U32(pad + 92u));
+    if (pre.pre_len) {
+      REX_STORE_U32(pad + 92u, *pre.pre_len);
+    }
+    __imp__sub_82698900(ctx, base);
+    const auto post = native60_poolhop::pad_pacer.EndActive(
+        *slot, REX_LOAD_U32(pad + 104u), REX_LOAD_U32(pad + 80u), REX_LOAD_U32(pad + 92u));
+    if (post.restore_len) {
+      REX_STORE_U32(pad + 92u, *post.restore_len);
+    }
+    if (post.store_frame) {
+      REX_STORE_U32(pad + 80u, *post.store_frame);
+    }
+    if (post.restore_ripple_count) {
+      REX_STORE_U32(0x8398548Cu, ripple_before);
+    }
+    return;
+  }
+  static constexpr std::array<uint32_t, 6> kAmpOffsets = {128u, 132u, 136u, 112u, 116u, 120u};
+  std::array<float, 6> amp_before{};
+  for (size_t k = 0; k < 6u; ++k) {
+    amp_before[k] = Native60LoadFloat(base, pad + kAmpOffsets[k]);
+  }
+  native60_poolhop::pad_pacer.BeginIdle(
+      *slot, REX_LOAD_U32(pad + 80u), REX_LOAD_U32(pad + 84u), REX_LOAD_U32(pad + 88u),
+      amp_before);
+  __imp__sub_82698900(ctx, base);
+  std::array<float, 6> amp_after{};
+  for (size_t k = 0; k < 6u; ++k) {
+    amp_after[k] = Native60LoadFloat(base, pad + kAmpOffsets[k]);
+  }
+  const auto post = native60_poolhop::pad_pacer.EndIdle(*slot, amp_after);
+  for (size_t k = 0; k < 6u; ++k) {
+    if (post.paced_amps[k] != amp_after[k]) {
+      REX_STORE_U32(pad + kAmpOffsets[k], std::bit_cast<uint32_t>(post.paced_amps[k]));
+    }
+  }
+  if (post.restore_counters) {
+    REX_STORE_U32(pad + 80u, post.f80);
+    REX_STORE_U32(pad + 84u, post.f84);
+    REX_STORE_U32(pad + 88u, post.f88);
+  }
+}
+
+REX_EXTERN(__imp__sub_826984E0);
+REX_HOOK_RAW(sub_826984E0) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826984E0");
+  if (!Native60PoolHoppingScaled(base)) {
+    native60_poolhop::hud_elapsed_hold.Reset();
+    native60_poolhop::hud_alpha_hold.Reset();
+    __imp__sub_826984E0(ctx, base);
+    return;
+  }
+  native60_poolhop::hud_elapsed_hold.Begin(REX_LOAD_U32(0x83957594u));
+  native60_poolhop::hud_alpha_hold.Begin(uint32_t(REX_LOAD_U8(0x83957898u)));
+  __imp__sub_826984E0(ctx, base);
+  if (const auto post_elapsed =
+          native60_poolhop::hud_elapsed_hold.End(REX_LOAD_U32(0x83957594u))) {
+    REX_STORE_U32(0x83957594u, *post_elapsed);
+  }
+  if (const auto post_alpha =
+          native60_poolhop::hud_alpha_hold.End(uint32_t(REX_LOAD_U8(0x83957898u)))) {
+    REX_STORE_U8(0x83957898u, uint8_t(*post_alpha));
+  }
+}
+
+REX_EXTERN(__imp__sub_82699578);
+REX_HOOK_RAW(sub_82699578) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_82699578");
+  if (!Native60PoolHoppingScaled(base)) {
+    __imp__sub_82699578(ctx, base);
+    return;
+  }
+  std::array<uint32_t, doax2::kPoolHopPopupCount> age_before{};
+  for (size_t i = 0; i < doax2::kPoolHopPopupCount; ++i) {
+    age_before[i] = REX_LOAD_U32(0x83957710u + uint32_t(i) * doax2::kPoolHopPopupStride);
+  }
+  __imp__sub_82699578(ctx, base);
+  for (size_t i = 0; i < doax2::kPoolHopPopupCount; ++i) {
+    const uint32_t slot_addr = 0x83957710u + uint32_t(i) * doax2::kPoolHopPopupStride;
+    if (age_before[i] == 0u && REX_LOAD_U32(slot_addr) != 0u) {
+      std::array<float, 4> vel{};
+      for (size_t c = 0; c < 4u; ++c) {
+        vel[c] = Native60LoadFloat(base, slot_addr + 32u + uint32_t(c) * 4u);
+      }
+      const auto halved = doax2::PoolPopupPacer60::HalveSpawnVelocity(vel);
+      for (size_t c = 0; c < 4u; ++c) {
+        REX_STORE_U32(slot_addr + 32u + uint32_t(c) * 4u, std::bit_cast<uint32_t>(halved[c]));
+      }
+      native60_poolhop::popup_pacer.ResetSlot(i);
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_82699698);
+REX_HOOK_RAW(sub_82699698) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_82699698");
+  if (!Native60PoolHoppingScaled(base)) {
+    native60_poolhop::popup_pacer.Reset();
+    __imp__sub_82699698(ctx, base);
+    return;
+  }
+  std::array<uint32_t, doax2::kPoolHopPopupCount> age_before{};
+  std::array<float, doax2::kPoolHopPopupCount> vy_before{};
+  for (size_t i = 0; i < doax2::kPoolHopPopupCount; ++i) {
+    const uint32_t slot_addr = 0x83957710u + uint32_t(i) * doax2::kPoolHopPopupStride;
+    age_before[i] = REX_LOAD_U32(slot_addr);
+    vy_before[i] = Native60LoadFloat(base, slot_addr + 36u);
+    native60_poolhop::popup_pacer.BeginAge(i, age_before[i]);
+  }
+  __imp__sub_82699698(ctx, base);
+  const float gravity_30 = Native60LoadFloat(base, 0x82E71C90u);
+  for (size_t i = 0; i < doax2::kPoolHopPopupCount; ++i) {
+    const uint32_t slot_addr = 0x83957710u + uint32_t(i) * doax2::kPoolHopPopupStride;
+    const uint32_t age_after = REX_LOAD_U32(slot_addr);
+    if (age_before[i] > 0u && age_before[i] < 30u && age_after > 0u) {
+      const float vy_after = Native60LoadFloat(base, slot_addr + 36u);
+      const float vy_paced =
+          doax2::PoolPopupPacer60::PaceGravityVy(vy_before[i], vy_after, gravity_30);
+      if (vy_paced != vy_after) {
+        REX_STORE_U32(slot_addr + 36u, std::bit_cast<uint32_t>(vy_paced));
+      }
+    }
+    if (const auto restore_age = native60_poolhop::popup_pacer.EndAge(i, age_after)) {
+      REX_STORE_U32(slot_addr, *restore_age);
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_8242E268);
+REX_HOOK_RAW(sub_8242E268) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8242E268");
+  const bool scaled = Native60PoolHoppingScaled(base);
+  const float fov_before = scaled ? Native60LoadFloat(base, 0x839578A0u) : 0.0f;
+  __imp__sub_8242E268(ctx, base);
+  if (scaled) {
+    const float step_30 = float(std::bit_cast<double>(REX_LOAD_U64(0x823EB8F0u)));
+    const float fov_after = Native60LoadFloat(base, 0x839578A0u);
+    if (const auto paced = doax2::PoolPaceLinearStep(fov_before, fov_after, step_30)) {
+      REX_STORE_U32(0x839578A0u, std::bit_cast<uint32_t>(*paced));
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_826992D0);
+REX_HOOK_RAW(sub_826992D0) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826992D0");
+  const bool scaled = Native60PoolHoppingScaled(base);
+  float orbit_before = 0.0f;
+  if (scaled) {
+    orbit_before = Native60LoadFloat(base, 0x839578A4u);
+    if (const auto pre = native60_poolhop::cam_timer_hold.Begin(REX_LOAD_U32(0x839576C8u))) {
+      REX_STORE_U32(0x839576C8u, *pre);
+    }
+  } else {
+    native60_poolhop::cam_timer_hold.Reset();
+  }
+  __imp__sub_826992D0(ctx, base);
+  if (scaled) {
+    const float step_30 = -Native60LoadFloat(base, 0x823EBD6Cu);
+    const float orbit_after = Native60LoadFloat(base, 0x839578A4u);
+    if (const auto paced = doax2::PoolPaceLinearStep(orbit_before, orbit_after, step_30)) {
+      REX_STORE_U32(0x839578A4u, std::bit_cast<uint32_t>(*paced));
+    }
+    if (const auto post = native60_poolhop::cam_timer_hold.End(REX_LOAD_U32(0x839576C8u))) {
+      REX_STORE_U32(0x839576C8u, *post);
+    }
+  }
+}
+
+REX_EXTERN(__imp__sub_826E36E8);
+REX_HOOK_RAW(sub_826E36E8) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_826E36E8");
+  if (ctx.r3.u32 == 0x83975640u) {
+    if (Native60PoolsideScaled(base)) {
+      if (native60_poolhop::tally_cadence.ShouldSkipTick(REX_LOAD_U32(0x83975640u + 12u))) {
+        return;
+      }
+    } else {
+      native60_poolhop::tally_cadence.Reset();
+    }
+  }
+  __imp__sub_826E36E8(ctx, base);
 }
 
 // Volleyball phase countdown/count-up 839528E4: 82688388 decrements it and
