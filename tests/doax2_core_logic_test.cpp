@@ -162,6 +162,33 @@ void TestPaths() {
         "custom user_data_root receives photos");
   Check(doax2::ResolvePhotoFolder({}, "/opt/doax2") == std::filesystem::path("/opt/doax2/photos"),
         "empty user_data_root falls back to install root");
+  Check(doax2::ResolveModsDir("", "/opt/doax2", "/tmp/fakehome") ==
+            std::filesystem::path("/opt/doax2/mods"),
+        "empty mods_dir defaults to install_root/mods");
+  Check(doax2::ResolveModsDir("mods", "/opt/doax2", "/tmp/fakehome") ==
+            std::filesystem::path("/opt/doax2/mods"),
+        "mods resolves to install_root/mods");
+  Check(doax2::ResolveModsDir("~/mods", "/opt/doax2", "/tmp/fakehome") ==
+            std::filesystem::path("/tmp/fakehome/mods"),
+        "~/mods expands with home_dir");
+  Check(doax2::ResolveModsDir("~/mods/doax2", "/opt/doax2", "/tmp/fakehome") ==
+            std::filesystem::path("/tmp/fakehome/mods/doax2"),
+        "~/mods/doax2 expands with home_dir");
+  Check(doax2::ResolveModsDir("~", "/opt/doax2", "/tmp/fakehome") ==
+            std::filesystem::path("/tmp/fakehome"),
+        "tilde alone expands to home_dir");
+  Check(doax2::ResolveModsDir("portable", "/opt/doax2", "/tmp/fakehome") ==
+            std::filesystem::path("/opt/doax2/mods"),
+        "portable resolves to install_root/mods");
+  Check(doax2::ResolveModsDir("custom_mods", "/opt/doax2", "/tmp/fakehome") ==
+            std::filesystem::path("/opt/doax2/custom_mods"),
+        "relative path resolves against install_root");
+  Check(doax2::ResolveModsDir("/srv/doax2/mods", "/opt/doax2", "/tmp/fakehome") ==
+            std::filesystem::path("/srv/doax2/mods"),
+        "absolute path preserved");
+  Check(doax2::ResolveModsDir("~/mods", "/opt/doax2", {}) ==
+            std::filesystem::path("/opt/doax2/mods"),
+        "empty home_dir falls back to install_root/mods");
 }
 
 }

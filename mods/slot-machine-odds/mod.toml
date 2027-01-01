@@ -1,0 +1,33 @@
+schema_version = 1
+
+[mod]
+id = "slot-machine-odds"
+name = "Slot Machine Odds"
+version = "1.0.0"
+author = "DOAX2 Mod Suite"
+description = "Increases winning and jackpot odds (3-Girl and 777) across all 9 Casino slot machines with live F8 controls and exact vanilla restore."
+game = "doax2"
+title_id = "544307D2"
+min_recomp_version = "1.1.0"
+tags = ["scripts"]
+default_priority = 120
+
+[capabilities]
+lua_script = true
+
+[options.preset]
+type = "choice"
+label = "Odds Preset"
+default = "Boosted"
+choices = ["Boosted", "Lucky", "Jackpot Fever", "Vanilla"]
+
+[options.focus]
+type = "choice"
+label = "Jackpot Focus"
+default = "Top Jackpots (3-Girl & 777)"
+choices = ["Top Jackpots (3-Girl & 777)", "Top Jackpot Only (Tier 1)", "Second Jackpot Only (Tier 2)", "All Positive Wins"]
+
+[options.suppress_penalties]
+type = "bool"
+label = "Suppress Penalty Spins"
+default = true

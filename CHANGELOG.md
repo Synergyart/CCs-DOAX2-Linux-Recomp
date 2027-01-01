@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.1.0
+
+### Mod Manager & Official Example Mods
+
+- **Native Launcher Mod Manager (`src/launcher/mod_core.{h,cpp}`, `src/launcher/mod_manager_ui.{h,cpp}`, `src/launcher/mod_tools_ui.{h,cpp}`)**:
+  - Added the **MODS** button above **FRAME RATE** on the main screen (`Page::kMods`) scanning per-mod folders in `mods/` (`<install_root>/mods`, configurable via **CHOOSE FOLDER...**, silently ignoring folders without a DOAX2 `mod.toml`).
+  - Added per-mod ON/OFF switches, `#1` top-wins priority arrows, one-click **SAFE MODE** (forcing `--doax2_mods_enabled=false` without losing checkboxes), starter profiles (`Default`, `Vanilla`, `HD Pack`, `Photo Mode`), category filters, live search, conflict + split-pair (`.tpr`/`.cat`, `.xwb`/`.xsb`) + slab headroom diagnostics, monolithic `files/*.afs` rejection, per-mod **OPTIONS...** dialog, and SHA-256 native `.so` approval dialog.
+  - Added **ARCHIVE BROWSER** (browsing all 3,944 indexed DOAX2 archive paths with 1-click read-only vanilla file extraction) and **CREATOR TOOLS** (Standard, Photo Studio Free-Cam, and Post-FX Preset template generator, Texture Dumper toggle with `PNG (Auto DDS)` / `Raw DDS` selector, Apply Post-FX to Hi-Res Photos toggle, and HD Texture VRAM budget selector).
+- **Non-Destructive Virtual AFS & VFS Overlay (`src/doax2_afs_catalog.{h,cpp}`, `src/doax2_virtual_afs.{h,cpp}`, `src/doax2_mod_vfs.{h,cpp}`)**:
+  - Added read-only composite `ModOverlayDevice` mounted in `Doax2App::OnPostSetup()` ahead of `NullDevice` for loose overrides (`files/`) and contiguous 2048-byte-packed per-entry Virtual AFS overrides (`afs/`) plus zero-copy `[afs.alias]` swaps without modifying `game/*.afs`.
+  - Automatically indexes all 3,944 live `(ptid, fid, path)` archive entries from guest RAM into `userdata/cache/afs_catalog.tsv` on load.
+- **Vulkan GPU Texture Dumper, HD Replacement, Post-FX & Materials (`sdk/rexglue-sdk`, `patches/rexglue-sdk/0001-doax2-linux-runtime.patch`, `src/doax2_mod_renderer.{h,cpp}`)**:
+  - Added narrow `ModRendererRegistry` DSO seam in `librexruntime.so` bridging `out/game/doax2` and `librexgpu-xenos.so`.
+  - Added async CPU-hashed (`XXH3_64bits`) texture dumper (`--doax2_mods_dump_textures`, skipping GPU-written render targets) and background-decoded PNG/DDS/BCn HD texture replacement (`2D_ARRAY`, `UNORM`, mipmap sampler LOD fix, configurable VRAM cap) preserving strict FIFO 60 FPS pacing.
+  - Added ReShade-style Vulkan compute Post-FX pass chain (`shaders/postfx/*.glsl` compiled with `glslang` and validated via `SpirvToolsContext`, running in `IssueSwap` and optionally in `hires_capture`), declarative float4 material constant overrides (`[[material_preset]]`), and Phase 3 per-draw guest SPIR-V overrides (`shaders/guest/*.spv`) isolated from vanilla shader/pipeline caches.
+- **Declarative TOML Patches, Sandboxed Lua 5.4 & `F8` Mod Controls (`src/doax2_mod_memory_guard.h`, `src/doax2_mod_runtime.{h,cpp}`, `src/doax2_mod_lua.{h,cpp}`, `src/doax2_mod_overlay.{h,cpp}`, `thirdparty/lua-5.4/`)**:
+  - Added TOCTOU-hardened `config/active_mods.toml` loader, strict guest-memory write guard blocking the host function-pointer table (`0x83E90000..0x84B90000`), XEX `.text`, MMIO, and unmapped ranges, declarative `[[boot_patch]]` (supporting temporary page protection for `.rdata` float constants), `[[tick_patch]]`, `[camera_preset]`, `[[camera_bookmark]]`, and `[slab_override]`.
+  - Vendored Lua 5.4.7 with per-mod 16 MiB memory cap, 50,000-instruction callback budget, stripped dangerous stdlib modules, `lua_pcall` fault isolation, curated `doax2.*` APIs (including `doax2.camera.world_to_screen`, double-buffered `doax2.hud` vector overlay primitives with zero-overhead dynamic `ModHudDialog` attach/detach, and `on_unload()` cleanup hooks), camera Euler yaw synchronization for camera-relative controls, automatic lens-field restore when clearing overrides, and unified **`F8`** in-game ImGui Mod Controls + Renderer Inspector dialog.
+- **Bundled Official Example Mods (`mods/volleyball-camera-views/`, `mods/cpu-difficulty/`, `mods/slot-machine-odds/`, `mods/pool-hopping-prompts/`, `docs/ModManager.md`)**:
+  - Added `Volleyball Camera Views` (`Back View`, `In-Game View`, `Top View` with `Behind Court` / `Broadcast Side`, `F6` quick-cycle, smooth ball tracking, and camera-relative controls).
+  - Added `CPU Difficulty` (`Chill`, `Normal` exact vanilla restore, `Hard`) across all 6 player-vs-CPU minigames with per-minigame toggles and human/partner isolation.
+  - Added `Slot Machine Odds` (`Boosted`, `Lucky`, `Jackpot Fever`, `Vanilla`, 4 jackpot focus modes for 3-Girl and 777 wins, and optional penalty suppression across all 9 Casino slot machines with exact `on_unload()` vanilla restore).
+  - Added `Pool Hopping Button Prompts` (floating 3D-projected Xbox 360 `A`/`B`/`X`/`Y` badges with `TAP`/`HOLD` hints and water-gap promotion above upcoming Pool Hopping pads, strictly gated to active play).
+  - Added `docs/ModManager.md`, `mods/README.md`, and 4 new CTest suites (`doax2_virtual_afs`, `doax2_mod_vfs`, `doax2_mod_runtime`, `doax2_mod_renderer`, bringing total host tests to `13/13`).
+
 ## 1.0.8
 
 ### Bug Fixes

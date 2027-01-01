@@ -25,6 +25,7 @@
 #include "doax2_d3d_trace.h"
 #include "doax2_census.h"
 #include "doax2_fmv_skip.h"
+#include "doax2_mod_runtime.h"
 #include "doax2_music_bridge.h"
 
 #include <algorithm>
@@ -3070,7 +3071,17 @@ DOAX2_NATIVE60_OBJECT_CHILD(sub_82431050, 2)
 DOAX2_NATIVE60_OBJECT_CHILD(sub_8241B1E0, 3)
 DOAX2_NATIVE60_OBJECT_CHILD(sub_8241B640, 4)
 DOAX2_NATIVE60_OBJECT_CHILD(sub_8241EB78, 5)
-DOAX2_NATIVE60_OBJECT_CHILD(sub_8241B748, 6)
+REX_EXTERN(__imp__sub_8241B748);
+REX_HOOK_RAW(sub_8241B748) {
+  Native60WriterProbeScope native60_probe_scope(base, "sub_8241B748");
+  const uint32_t selected = Native60SelectedCameraObject(base);
+  const uint32_t object = selected == ctx.r3.u32 ? selected : 0;
+  const auto before = SnapshotNative60ObjectCamera(base, object);
+  if (!doax2_mods::ShouldBypassCameraCollision(ctx.r3.u32)) {
+    __imp__sub_8241B748(ctx, base);
+  }
+  ReportNative60ObjectCamera(base, "sub_8241B748", object, before, 6);
+}
 DOAX2_NATIVE60_OBJECT_CHILD(sub_8241D278, 7)
 REX_EXTERN(__imp__sub_8241E330);
 REX_HOOK_RAW(sub_8241E330) {
@@ -3079,6 +3090,10 @@ REX_HOOK_RAW(sub_8241E330) {
   const uint32_t selected = Native60SelectedCameraObject(base);
   const uint32_t object = selected == cam_obj ? selected : 0;
   const auto before = SnapshotNative60ObjectCamera(base, object);
+  if (doax2_mods::ShouldSuppressCameraInput(cam_obj)) {
+    ReportNative60ObjectCamera(base, "sub_8241E330", object, before, 8);
+    return;
+  }
   const bool pace = Native60VolleyCameraScaled(base) && cam_obj != 0u;
   uint32_t cam_slot = doax2::kCamManualSlotCount;
   uint32_t zoom_addr = 0;
@@ -3227,6 +3242,10 @@ REX_HOOK_RAW(sub_8241C360) {
   const uint32_t selected = Native60SelectedCameraObject(base);
   const uint32_t object = selected == cam_obj ? selected : 0;
   const auto before = SnapshotNative60ObjectCamera(base, object);
+  if (doax2_mods::ShouldBypassCameraCollision(cam_obj)) {
+    ReportNative60ObjectCamera(base, "sub_8241C360", object, before, 11);
+    return;
+  }
   std::array<uint32_t, 16> words_before{};
   if (object)
     for (uint32_t i = 0; i < words_before.size(); ++i)
@@ -3342,7 +3361,10 @@ REX_HOOK_RAW(sub_8241AF08) {
         auxiliary_cross_mask |= 1u << i;
     }
   }
+  const uint32_t cam_obj = ctx.r3.u32;
+  doax2_mods::OnPreCameraBuildMatrices(base, cam_obj);
   __imp__sub_8241AF08(ctx, base);
+  doax2_mods::OnPostCameraBuildMatrices(base, cam_obj);
   ReportNative60ObjectCamera(base, "sub_8241AF08", object, before, 12);
   if (!object) return;
   ++selected_calls;
@@ -10268,6 +10290,7 @@ REX_HOOK_RAW(sub_8258E500) {
   __imp__sub_8258E500(ctx, base);
   Native60SceneIndexCheck(base, "sub_8258E500", native60_index_before_sub_8258E500);
   ReportNative60GameStep(base);
+  doax2_mods::OnEngineFrameTick(base, Doax2EngineFrameCount());
   ReportNative60PhaseBoundary(base, "sub_8258E500", native60_phase_before);
   if (capture) {
     const auto stats = render_history.End();

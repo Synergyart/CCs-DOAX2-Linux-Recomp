@@ -35,6 +35,9 @@ inline constexpr Color kSoftText{255, 205, 228, 250};
 inline constexpr Color kLightText{255, 225, 238, 255};
 inline constexpr Color kAccentLabel{255, 160, 210, 255};
 inline constexpr Color kErrorText{255, 255, 170, 170};
+inline constexpr Color kWarnFill{235, 198, 138, 22};
+inline constexpr Color kDangerFill{235, 178, 34, 56};
+inline constexpr Color kBadgeBg{215, 20, 74, 140};
 
 struct RectF {
   double x = 0.0;
@@ -129,6 +132,7 @@ void DrawSelector(DrawContext& ctx, const RectF& r, const std::string& value,
 void DrawPanel(cairo_t* cr, const RectF& r);
 void DrawLogo(cairo_t* cr, const LoadedImage& logo, double width);
 void DrawStatus(cairo_t* cr, const std::string& text, bool error, double y);
+void DrawBadge(cairo_t* cr, const RectF& r, const std::string& label, Color bg, Color fg);
 void DrawInfoButton(DrawContext& ctx, const RectF& r, const std::string& title,
                     const std::string& text);
 void DrawRows(DrawContext& ctx, const std::vector<Row>& rows, double top, const RowStyle& style);

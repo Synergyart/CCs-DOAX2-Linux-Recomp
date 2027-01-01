@@ -352,6 +352,18 @@ void DrawStatus(cairo_t* cr, const std::string& text, bool error, double y) {
   DrawText(cr, text, RectF{r.x + 20.0, r.y, r.w - 40.0, r.h}, 21.0, true, kWhite);
 }
 
+void DrawBadge(cairo_t* cr, const RectF& r, const std::string& label, Color bg, Color fg) {
+  RoundedRectPath(cr, r, r.h * 0.5);
+  SetSourceColor(cr, bg);
+  cairo_fill(cr);
+  RoundedRectPath(cr, r, r.h * 0.5);
+  SetSourceColor(cr, WithAlpha(kWhite, 140));
+  cairo_set_line_width(cr, 1.5);
+  cairo_stroke(cr);
+  DrawText(cr, label, RectF{r.x + 6.0, r.y, std::max(0.0, r.w - 12.0), r.h},
+           std::min(14.5, r.h * 0.58), true, fg, HAlign::kCenter, VAlign::kCenter, false);
+}
+
 void DrawInfoButton(DrawContext& ctx, const RectF& r, const std::string& title,
                     const std::string& text) {
   cairo_t* cr = ctx.cr;

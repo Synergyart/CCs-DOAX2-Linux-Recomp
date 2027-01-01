@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(doax2 LANGUAGES CXX)
+project(doax2 LANGUAGES C CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "DOAX2 Linux-only build requires Linux.")
@@ -36,17 +36,37 @@ else()
     find_package(rexglue QUIET)
 endif()
 
+option(DOAX2_ENABLE_LUA_MODS "Enable sandboxed Lua 5.4 mod scripts" ON)
+if(DOAX2_ENABLE_LUA_MODS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/lua-5.4/src/lua.h")
+    file(GLOB DOAX2_LUA_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/lua-5.4/src/*.c"
+    )
+    list(FILTER DOAX2_LUA_SOURCES EXCLUDE REGEX "(lua|luac|onelua)\\.c$")
+    add_library(doax2_lua54 STATIC ${DOAX2_LUA_SOURCES})
+    target_include_directories(doax2_lua54 PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/lua-5.4/src"
+    )
+    target_compile_options(doax2_lua54 PRIVATE -O2 -fPIC -mcmodel=large)
+endif()
+
 if(DOAX2_HAS_GENERATED)
     set(DOAX2_SOURCES
         src/main.cpp
         src/doax2_60fps.cpp
+        src/doax2_afs_catalog.cpp
         src/doax2_census.cpp
         src/doax2_d3d_trace.cpp
         src/doax2_fmv_skip.cpp
         src/doax2_gimbal_fix.cpp
         src/doax2_hires_photos.cpp
+        src/doax2_mod_lua.cpp
+        src/doax2_mod_overlay.cpp
+        src/doax2_mod_renderer.cpp
+        src/doax2_mod_runtime.cpp
+        src/doax2_mod_vfs.cpp
         src/doax2_money.cpp
         src/doax2_music_bridge.cpp
+        src/doax2_virtual_afs.cpp
     )
 
     add_executable(doax2 ${DOAX2_SOURCES})
@@ -72,6 +92,11 @@ if(DOAX2_HAS_GENERATED)
     elseif(TARGET SDL3::SDL3-static)
         target_link_libraries(doax2 PRIVATE SDL3::SDL3-static)
     endif()
+    if(TARGET doax2_lua54)
+        target_link_libraries(doax2 PRIVATE doax2_lua54)
+        target_compile_definitions(doax2 PRIVATE DOAX2_HAS_LUA_MODS=1)
+    endif()
+    target_link_libraries(doax2 PRIVATE ${CMAKE_DL_LIBS})
     target_compile_options(doax2 PRIVATE -g1)
     target_link_options(doax2 PRIVATE
         -rdynamic
@@ -92,11 +117,16 @@ if(DOAX2_HAS_GENERATED)
 endif()
 
 add_library(doax2_launcher_core STATIC
+    src/doax2_afs_catalog.cpp
     src/launcher/host.cpp
     src/launcher/config.cpp
+    src/launcher/mod_core.cpp
     src/launcher/save_core.cpp
 )
-target_include_directories(doax2_launcher_core PUBLIC "${CMAKE_SOURCE_DIR}/src")
+target_include_directories(doax2_launcher_core
+    PUBLIC "${CMAKE_SOURCE_DIR}/src"
+    PRIVATE "${CMAKE_SOURCE_DIR}/sdk/rexglue-sdk/thirdparty/tomlplusplus/include"
+)
 target_link_libraries(doax2_launcher_core PUBLIC ${CMAKE_DL_LIBS})
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -122,6 +152,8 @@ add_custom_command(
 add_executable(doax2_public_launcher
     src/launcher/draw.cpp
     src/launcher/input_controller.cpp
+    src/launcher/mod_manager_ui.cpp
+    src/launcher/mod_tools_ui.cpp
     src/launcher/pages.cpp
     src/launcher/save_editor_ui.cpp
     src/launcher/main.cpp
@@ -165,6 +197,33 @@ target_link_libraries(doax2_launcher_core_test PRIVATE doax2_launcher_core)
 add_test(NAME doax2_launcher_core COMMAND doax2_launcher_core_test)
 list(APPEND DOAX2_TEST_TARGETS doax2_launcher_core_test)
 
+add_executable(doax2_virtual_afs_test EXCLUDE_FROM_ALL
+    tests/virtual_afs_test.cpp
+    src/doax2_afs_catalog.cpp
+    src/doax2_virtual_afs.cpp
+)
+target_include_directories(doax2_virtual_afs_test PRIVATE "${CMAKE_SOURCE_DIR}/src")
+add_test(NAME doax2_virtual_afs COMMAND doax2_virtual_afs_test)
+list(APPEND DOAX2_TEST_TARGETS doax2_virtual_afs_test)
+
+add_executable(doax2_mod_runtime_test EXCLUDE_FROM_ALL
+    tests/mod_runtime_test.cpp
+    src/doax2_mod_runtime.cpp
+    src/doax2_mod_lua.cpp
+)
+target_include_directories(doax2_mod_runtime_test PRIVATE
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/sdk/rexglue-sdk/thirdparty/tomlplusplus/include"
+)
+target_compile_definitions(doax2_mod_runtime_test PRIVATE DOAX2_MOD_STANDALONE_TEST)
+target_link_libraries(doax2_mod_runtime_test PRIVATE ${CMAKE_DL_LIBS} m)
+if(TARGET doax2_lua54)
+    target_link_libraries(doax2_mod_runtime_test PRIVATE doax2_lua54)
+    target_compile_definitions(doax2_mod_runtime_test PRIVATE DOAX2_HAS_LUA_MODS=1)
+endif()
+add_test(NAME doax2_mod_runtime COMMAND doax2_mod_runtime_test)
+list(APPEND DOAX2_TEST_TARGETS doax2_mod_runtime_test)
+
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/sdk/rexglue-sdk/include/rex/graphics/frame_bank.h")
     add_executable(doax2_render_history_test EXCLUDE_FROM_ALL tests/render_history_test.cpp)
     add_test(NAME doax2_render_history COMMAND doax2_render_history_test)
@@ -197,6 +256,38 @@ if(TARGET rex::runtime)
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     )
     list(APPEND DOAX2_TEST_TARGETS doax2_title_playlist_test)
+
+    add_executable(doax2_mod_vfs_test EXCLUDE_FROM_ALL
+        tests/mod_vfs_test.cpp
+        src/doax2_afs_catalog.cpp
+        src/doax2_virtual_afs.cpp
+        src/doax2_mod_vfs.cpp
+    )
+    target_include_directories(doax2_mod_vfs_test PRIVATE "${CMAKE_SOURCE_DIR}/src")
+    target_link_libraries(doax2_mod_vfs_test PRIVATE rex::runtime)
+    doax2_stage_runtime(doax2_mod_vfs_test)
+    add_test(NAME doax2_mod_vfs COMMAND doax2_mod_vfs_test)
+    list(APPEND DOAX2_TEST_TARGETS doax2_mod_vfs_test)
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/sdk/rexglue-sdk/src/graphics/vulkan/mod_texture_io.cpp")
+        add_executable(doax2_mod_renderer_test EXCLUDE_FROM_ALL
+            tests/mod_renderer_test.cpp
+            sdk/rexglue-sdk/src/graphics/vulkan/mod_texture_io.cpp
+            sdk/rexglue-sdk/src/graphics/pipeline/texture/info_formats.cpp
+        )
+        target_include_directories(doax2_mod_renderer_test PRIVATE
+            "${CMAKE_SOURCE_DIR}/sdk/rexglue-sdk/include"
+            "${CMAKE_SOURCE_DIR}/sdk/rexglue-sdk/thirdparty/vulkan-headers/include"
+            "${CMAKE_SOURCE_DIR}/sdk/rexglue-sdk/thirdparty/xxHash"
+            "${CMAKE_SOURCE_DIR}/sdk/rexglue-sdk/thirdparty/fmt/include"
+            "${CMAKE_SOURCE_DIR}/sdk/rexglue-sdk/thirdparty/spdlog/include"
+        )
+        target_compile_definitions(doax2_mod_renderer_test PRIVATE XXH_INLINE_ALL)
+        target_link_libraries(doax2_mod_renderer_test PRIVATE rex::runtime)
+        doax2_stage_runtime(doax2_mod_renderer_test)
+        add_test(NAME doax2_mod_renderer COMMAND doax2_mod_renderer_test)
+        list(APPEND DOAX2_TEST_TARGETS doax2_mod_renderer_test)
+    endif()
 endif()
 
 add_custom_target(doax2_tests DEPENDS ${DOAX2_TEST_TARGETS})

@@ -95,6 +95,11 @@ void PaintMain(DrawContext& ctx, const PageEnv& env) {
            kWhite, HAlign::kFar);
   DrawStatus(ctx.cr, env.status, env.status_error, 600.0);
 
+  DrawButton(ctx, RectF{60.0, 668.0, 470.0, 46.0},
+             env.mods_button_label.empty() ? "MODS" : env.mods_button_label, 22.0,
+             env.open_mods,
+             env.settings.mods_safe_mode ? ButtonStyle::kUnselected : ButtonStyle::kNormal);
+
   DrawText(ctx.cr, "FRAME RATE", RectF{60.0, 728.0, 470.0, 34.0}, 24.0, true, kWhite);
   const auto option = [](bool selected) {
     return selected ? ButtonStyle::kSelected : ButtonStyle::kUnselected;

@@ -12,8 +12,14 @@
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
 #include <rex/rex_app.h>
+#include <rex/ui/keybinds.h>
 
+#include "doax2_afs_catalog.h"
 #include "doax2_fps_telemetry.h"
+#include "doax2_mod_overlay.h"
+#include "doax2_mod_renderer.h"
+#include "doax2_mod_runtime.h"
+#include "doax2_mod_vfs.h"
 #include "doax2_paths.h"
 
 class Doax2App : public rex::ReXApp {
@@ -103,7 +109,52 @@ class Doax2App : public rex::ReXApp {
     }
   }
 
+  void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
+    rex::ui::RegisterBind("bind_mod_controls", "F8", "Toggle mod controls", [this, drawer] {
+      if (mod_controls_dialog_) {
+        mod_controls_dialog_.reset();
+      } else {
+        mod_controls_dialog_ = std::make_unique<doax2_mods::ModControlsDialog>(drawer);
+      }
+    });
+    doax2_mods::SetHudVisibilityCallback([this, drawer](bool visible) {
+      if (!window() || !drawer) return;
+      window()->app_context().CallInUIThread([this, drawer, visible] {
+        if (hud_shutdown_) return;
+        if (visible) {
+          if (!mod_hud_dialog_) {
+            mod_hud_dialog_ = std::make_unique<doax2_mods::ModHudDialog>(drawer);
+          }
+        } else {
+          mod_hud_dialog_.reset();
+        }
+      });
+    });
+  }
+
+  void OnPostLoadXexImage() override {
+    if (!runtime()) return;
+    if (runtime()->virtual_membase() && !cache_root().empty()) {
+      doax2::AfsCatalog catalog;
+      if (catalog.LoadFromGuestMemory(runtime()->virtual_membase())) {
+        catalog.SaveToTsvAtomic(cache_root() / "afs_catalog.tsv");
+      }
+    }
+    if (!runtime()->memory()) return;
+    if (doax2_mods::InitializeFromManifest(runtime()->memory())) {
+      doax2_mods::ApplyBootPatches(runtime()->memory(), runtime()->virtual_membase());
+    }
+    doax2_mods::ConfigureModRendererFromManifest();
+  }
+
   void OnPostSetup() override {
+    if (doax2_mods::IsActive() && runtime() && runtime()->file_system()) {
+      doax2::ModVfsConfig vfs_cfg =
+          doax2_mods::BuildActiveModVfsConfig(game_data_root(), cache_root());
+      if (!vfs_cfg.loose_overrides.empty() || !vfs_cfg.afs_overrides.empty()) {
+        doax2::MountModOverlayVfs(runtime()->file_system(), std::move(vfs_cfg));
+      }
+    }
     SetGuestFrameStats([] {
       rex::ui::FrameStats stats;
       stats.fps = Doax2EngineFramesPerSecond();
@@ -113,7 +164,18 @@ class Doax2App : public rex::ReXApp {
     });
   }
 
+  void OnShutdown() override {
+    hud_shutdown_ = true;
+    doax2_mods::SetHudVisibilityCallback({});
+    mod_hud_dialog_.reset();
+    mod_controls_dialog_.reset();
+    doax2_mods::Shutdown();
+  }
+
  private:
+  bool hud_shutdown_ = false;
+  std::unique_ptr<doax2_mods::ModControlsDialog> mod_controls_dialog_;
+  std::unique_ptr<doax2_mods::ModHudDialog> mod_hud_dialog_;
   static void ApplyDefaults(
       std::initializer_list<std::pair<std::string_view, std::string_view>> defaults) {
     for (const auto& [name, value] : defaults) {

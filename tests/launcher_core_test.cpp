@@ -1,9 +1,11 @@
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <clocale>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -11,8 +13,10 @@
 #include <string_view>
 #include <vector>
 
+#include "doax2_afs_catalog.h"
 #include "launcher/config.h"
 #include "launcher/host.h"
+#include "launcher/mod_core.h"
 #include "launcher/save_core.h"
 
 namespace {
@@ -736,6 +740,290 @@ int main() {
                      d2_reload.U8(31480 + 8 * 312) == (kSwimsuitCompleteBit | kMinigameTicketAllMask) &&
                      d2_reload.Money(8) == 250000 && PartnersAreSymmetric(d2_reload),
                  "Atomic save/load round-trip preserves vacation state under es_AR.UTF-8")) {
+      cleanup();
+      return 1;
+    }
+  }
+
+  {
+    using namespace doax2_mods;
+    if (!Require(IsSafeModId("kasumi-hd_1.0") && !IsSafeModId("--guest_network=true") &&
+                     !IsSafeModId("../escape") && !IsSafeModId("UpperCase") &&
+                     !IsSafeModId("") && IsSafeRelativeAssetPath("afs/werone/2") &&
+                     !IsSafeRelativeAssetPath("/etc/passwd") &&
+                     !IsSafeRelativeAssetPath("a/../b") && !IsSafeRelativeAssetPath("C:foo") &&
+                     !IsSafeRelativeAssetPath("a\\b"),
+                 "mod_core ID and relative path safety checks")) {
+      cleanup();
+      return 1;
+    }
+
+    const fs::path mods_root = tmp / "mods_test";
+    const fs::path mod_a = mods_root / "mod_a";
+    const fs::path mod_ab = mods_root / "mod_ab";
+    const fs::path outside = tmp / "outside_secret.txt";
+    fs::create_directories(mod_a / "textures", ec);
+    fs::create_directories(mod_ab, ec);
+    {
+      std::ofstream(outside) << "secret";
+    }
+    fs::create_symlink(outside, mod_a / "textures" / "escape.png", ec);
+    if (!Require(IsContainedInRoot(mod_a, mod_a / "textures") &&
+                     !IsContainedInRoot(mod_a, mod_ab) &&
+                     !IsContainedInRoot(mod_a, mod_a / "textures" / "escape.png"),
+                 "IsContainedInRoot blocks sibling-prefix and escaping symlinks")) {
+      cleanup();
+      return 1;
+    }
+    fs::remove(mod_a / "textures" / "escape.png", ec);
+
+    const fs::path shared_mods = tmp / "shared_mods";
+    fs::create_directories(shared_mods / "other-game-mod", ec);
+    {
+      std::ofstream(shared_mods / "other-game-mod" / "mod.toml")
+          << "[mod]\nid = \"other\"\ngame = \"skyrim\"\n";
+    }
+    fs::create_directories(shared_mods / "no-manifest-dir" / "textures", ec);
+
+    fs::path tpl_std, tpl_photo, tpl_fx;
+    std::string tpl_err;
+    if (!Require(CreateModTemplate(shared_mods, "My Standard Mod", tpl_std, tpl_err,
+                                   ModTemplateKind::kStandard) &&
+                     CreateModTemplate(shared_mods, "Studio Free Cam", tpl_photo, tpl_err,
+                                       ModTemplateKind::kPhotoStudio) &&
+                     CreateModTemplate(shared_mods, "Beach Vibrance", tpl_fx, tpl_err,
+                                       ModTemplateKind::kPostFx) &&
+                     fs::is_regular_file(tpl_photo / "scripts" / "photo_studio.lua") &&
+                     fs::is_regular_file(tpl_fx / "shaders" / "postfx" / "vibrance.glsl") &&
+                     fs::is_regular_file(tpl_fx / "shaders" / "postfx" / "vibrance.toml"),
+                 "CreateModTemplate creates Standard, Photo Studio, and Post-FX templates")) {
+      cleanup();
+      return 1;
+    }
+    {
+      std::ifstream glsl_in(tpl_fx / "shaders" / "postfx" / "vibrance.glsl");
+      std::string glsl_txt((std::istreambuf_iterator<char>(glsl_in)),
+                           std::istreambuf_iterator<char>());
+      std::ifstream toml_in(tpl_fx / "shaders" / "postfx" / "vibrance.toml");
+      std::string toml_txt((std::istreambuf_iterator<char>(toml_in)),
+                           std::istreambuf_iterator<char>());
+      if (!Require(glsl_txt.find("local_size_x = 16") != std::string::npos &&
+                       glsl_txt.find("vec4 u_params[4];") != std::string::npos &&
+                       glsl_txt.find("textureLod(") != std::string::npos &&
+                       toml_txt.find("[[pass]]") != std::string::npos,
+                   "Post-FX template matches 16x8 dispatch, std140 vec4[4] push constants, and [[pass]]")) {
+        cleanup();
+        return 1;
+      }
+    }
+
+    fs::create_directories(shared_mods / "mono-bad" / "files", ec);
+    {
+      std::ofstream(shared_mods / "mono-bad" / "mod.toml")
+          << "[mod]\nschema_version = 1\nid = \"mono-bad\"\nname = \"Mono Bad\"\ngame = \"doax2\"\n";
+      std::ofstream(shared_mods / "mono-bad" / "files" / "werone.afs") << "bad";
+    }
+
+    fs::create_directories(shared_mods / "mod-top" / "afs" / "werone", ec);
+    fs::create_directories(shared_mods / "mod-top" / "afs" / "spr", ec);
+    {
+      std::ofstream(shared_mods / "mod-top" / "mod.toml")
+          << "[mod]\nschema_version = 1\nid = \"mod-top\"\nname = \"Mod Top\"\ngame = \"doax2\"\n"
+          << "default_priority = 10\n"
+          << "[afs.alias]\n\"werone:4\" = \"werone:160\"\n"
+          << "[options.camera_view]\ntype = \"choice\"\nlabel = \"Camera\"\ndefault = \"wide\"\n"
+          << "choices = [\"wide\", \"close\"]\n";
+      std::ofstream(shared_mods / "mod-top" / "afs" / "werone" / "2") << "tpr";
+      std::vector<char> big(110000, 'x');
+      std::ofstream(shared_mods / "mod-top" / "afs" / "spr" / "2", std::ios::binary)
+          .write(big.data(), static_cast<std::streamsize>(big.size()));
+    }
+
+    fs::create_directories(shared_mods / "mod-low" / "afs" / "werone", ec);
+    {
+      std::ofstream(shared_mods / "mod-low" / "mod.toml")
+          << "[mod]\nschema_version = 1\nid = \"mod-low\"\nname = \"Mod Low\"\ngame = \"doax2\"\n"
+          << "default_priority = 20\n";
+      std::ofstream(shared_mods / "mod-low" / "afs" / "werone" / "2") << "tpr2";
+      std::ofstream(shared_mods / "mod-low" / "afs" / "werone" / "3") << "cat2";
+    }
+
+    fs::create_directories(shared_mods / "mod-so" / "plugins", ec);
+    const fs::path fake_so = shared_mods / "mod-so" / "plugins" / "test.so";
+    {
+      std::ofstream(shared_mods / "mod-so" / "mod.toml")
+          << "[mod]\nschema_version = 1\nid = \"mod-so\"\nname = \"Native SO\"\ngame = \"doax2\"\n";
+      std::ofstream(fake_so, std::ios::binary) << "ELF_STUB_V1";
+    }
+    chmod(fake_so.c_str(), 0644);
+
+    doax2::AfsCatalog empty_catalog;
+    ModState state = LoadModState(tmp);
+    EnsureDefaultProfiles(state);
+    if (!Require(FindProfile(state, "Default") != nullptr &&
+                     FindProfile(state, "Vanilla") != nullptr &&
+                     FindProfile(state, "HD Pack") != nullptr &&
+                     FindProfile(state, "Photo Mode") != nullptr,
+                 "EnsureDefaultProfiles creates Default, Vanilla, HD Pack, Photo Mode")) {
+      cleanup();
+      return 1;
+    }
+
+    ModProfile* def_prof = FindProfile(state, "Default");
+    def_prof->order = {"mod-top", "mod-low", "mod-so", "studio-free-cam", "beach-vibrance"};
+    def_prof->enabled = {"mod-top", "mod-low", "mod-so", "studio-free-cam", "beach-vibrance"};
+    state.option_overrides["mod-top"]["camera_view"] = "close";
+
+    ScanResult scan = DiscoverMods(shared_mods, state, empty_catalog, true);
+    AnalyzeConflictsAndDiagnostics(scan, empty_catalog, true);
+
+    auto find_mod = [&](std::string_view id) -> const ModEntry* {
+      for (const auto& m : scan.mods) {
+        if (m.id == id) return &m;
+      }
+      return nullptr;
+    };
+    const ModEntry* m_mono = find_mod("mono-bad");
+    const ModEntry* m_top = find_mod("mod-top");
+    const ModEntry* m_low = find_mod("mod-low");
+    const ModEntry* m_so = find_mod("mod-so");
+
+    bool top_won_conflict = false;
+    bool low_lost_conflict = false;
+    bool top_split_mismatch = false;
+    if (m_top) {
+      for (const auto& c : m_top->conflicts) {
+        if (c.target_key == "afs:9:2" && c.other_mod_id == "mod-low" && c.current_wins) {
+          top_won_conflict = true;
+        }
+      }
+      for (const auto& d : m_top->diagnostics) {
+        if (d.code == "SPLIT_PAIR_MISMATCH") top_split_mismatch = true;
+      }
+    }
+    if (m_low) {
+      for (const auto& c : m_low->conflicts) {
+        if (c.target_key == "afs:9:2" && c.other_mod_id == "mod-top" && !c.current_wins) {
+          low_lost_conflict = true;
+        }
+      }
+    }
+
+    if (!Require(scan.ignored_non_doax2_dirs == 2 && m_mono && !m_mono->valid && m_top &&
+                     m_top->valid && m_top->has_slab_warning && top_won_conflict &&
+                     low_lost_conflict && top_split_mismatch &&
+                     m_top->option_values.at("camera_view") == "close" && m_so &&
+                     m_so->has_native_so && !m_so->native_so_trusted,
+                 "DiscoverMods ignores non-DOAX2, rejects monolithic AFS, warns slab + loads, "
+                 "detects top-wins conflict & split-pair, flags untrusted .so")) {
+      cleanup();
+      return 1;
+    }
+
+    std::string state_err;
+    if (!Require(ApproveModNativePlugins(state, *m_so) && SaveModState(tmp, state, state_err),
+                 "ApproveModNativePlugins and SaveModState")) {
+      cleanup();
+      return 1;
+    }
+    ModState reloaded_state = LoadModState(tmp);
+    ScanResult trusted_scan = DiscoverMods(shared_mods, reloaded_state, empty_catalog, true);
+    const ModEntry* m_so_trusted = nullptr;
+    for (const auto& m : trusted_scan.mods) {
+      if (m.id == "mod-so") m_so_trusted = &m;
+    }
+    if (!Require(m_so_trusted && m_so_trusted->native_so_trusted,
+                 "Native .so trust persists across mods.toml reload")) {
+      cleanup();
+      return 1;
+    }
+
+    fs::path active_manifest;
+    std::string manifest_err;
+    if (!Require(WriteActiveModsManifest(tmp, trusted_scan, reloaded_state, true, active_manifest,
+                                         manifest_err) &&
+                     fs::is_regular_file(active_manifest),
+                 "WriteActiveModsManifest writes config/active_mods.toml")) {
+      cleanup();
+      return 1;
+    }
+
+    {
+      std::ofstream(fake_so, std::ios::binary | std::ios::trunc) << "ELF_TAMPERED_V2";
+    }
+    ScanResult tampered_scan = DiscoverMods(shared_mods, reloaded_state, empty_catalog, true);
+    const ModEntry* m_so_tampered = nullptr;
+    for (const auto& m : tampered_scan.mods) {
+      if (m.id == "mod-so") m_so_tampered = &m;
+    }
+    if (!Require(m_so_tampered && !m_so_tampered->native_so_trusted,
+                 "Mutating .so invalidates SHA-256 trust automatically")) {
+      cleanup();
+      return 1;
+    }
+
+    Settings mod_settings = reloaded;
+    mod_settings.mods_enabled = true;
+    mod_settings.mods_safe_mode = true;
+    mod_settings.mods_dump_textures = true;
+    mod_settings.mods_dump_format = "dds";
+    mod_settings.mods_postfx_in_photos = true;
+    mod_settings.mods_vram_budget_mb = 2048;
+    if (!Require(SaveSettings(tmp, mod_settings), "SaveSettings with mod keys")) {
+      cleanup();
+      return 1;
+    }
+    Settings mod_reloaded = LoadSettings(tmp);
+    const LaunchCommand cmd_safe =
+        BuildLaunchCommand(tmp, tmp, mod_reloaded, fake_gpus, active_manifest);
+    if (!Require(mod_reloaded.mods_dir == "mods" && mod_reloaded.mods_dump_format == "dds" &&
+                     mod_reloaded.mods_postfx_in_photos &&
+                     mod_reloaded.mods_vram_budget_mb == 2048 &&
+                     HasArg(cmd_safe, "--doax2_mods_enabled=false") &&
+                     !HasPrefix(cmd_safe, "--doax2_mods_manifest=") &&
+                     HasArg(cmd_safe, "--doax2_mods_dump_textures=true") &&
+                     HasArg(cmd_safe, "--doax2_mods_dump_format=dds"),
+                 "Safe Mode forces --doax2_mods_enabled=false while dump flags work")) {
+      cleanup();
+      return 1;
+    }
+    mod_reloaded.mods_safe_mode = false;
+    const LaunchCommand cmd_mods =
+        BuildLaunchCommand(tmp, tmp, mod_reloaded, fake_gpus, active_manifest);
+    if (!Require(HasArg(cmd_mods, "--doax2_mods_enabled=true") &&
+                     HasArg(cmd_mods, "--doax2_mods_dir=" + (tmp / "mods").string()) &&
+                     HasArg(cmd_mods, "--doax2_mods_manifest=" + active_manifest.string()) &&
+                     HasArg(cmd_mods, "--doax2_mods_postfx_in_photos=true") &&
+                     HasArg(cmd_mods, "--doax2_mods_vram_budget_mb=2048") &&
+                     HasArg(cmd_mods, "--doax2_mods_allow_native_plugins=false"),
+                 "Enabled mods emit full --doax2_mods_* CLI contract")) {
+      cleanup();
+      return 1;
+    }
+
+    const fs::path synth_game = tmp / "synth_game";
+    fs::create_directories(synth_game, ec);
+    const fs::path synth_afs = synth_game / "cmn.afs";
+    {
+      std::vector<std::uint8_t> afs(4096, 0);
+      std::memcpy(afs.data(), "AFS\0", 4);
+      afs[4] = 1;
+      afs[8] = 0x00;
+      afs[9] = 0x08;
+      afs[12] = 0x0B;
+      const char payload[] = "DOAX2_TEST!";
+      std::memcpy(afs.data() + 2048, payload, 11);
+      std::ofstream out(synth_afs, std::ios::binary);
+      out.write(reinterpret_cast<const char*>(afs.data()), static_cast<std::streamsize>(afs.size()));
+    }
+    std::string before_sha, after_sha, ext_err;
+    doax2::AfsExtractResult ext_res;
+    const fs::path extracted = tmp / "extracted_cmn_0.bin";
+    if (!Require(Sha256FileHex(synth_afs, before_sha) &&
+                     doax2::ExtractVanillaAfsEntry(synth_game, 6, 0, extracted, ext_res, ext_err) &&
+                     ext_res.bytes_written == 11 && Sha256FileHex(synth_afs, after_sha) &&
+                     before_sha == after_sha,
+                 "ExtractVanillaAfsEntry extracts exact bytes without mutating base AFS")) {
       cleanup();
       return 1;
     }

@@ -18,6 +18,7 @@
 #include "launcher/draw.h"
 #include "launcher/host.h"
 #include "launcher/input_controller.h"
+#include "launcher/mod_manager_ui.h"
 #include "launcher/pages.h"
 #include "launcher/save_editor_ui.h"
 #include "launcher_assets_data.h"
@@ -66,6 +67,7 @@ struct LauncherWindow {
   std::unique_ptr<InfoPopup> info;
   InputController input;
   SaveEditor save_editor;
+  ModManagerUi mod_manager;
   guint status_timer_id = 0;
   pid_t game_pid = 0;
   guint game_watch_id = 0;
@@ -181,7 +183,15 @@ void OnGameExited(GPid pid, gint, gpointer user_data) {
 
 void LaunchGame(LauncherWindow& app) {
   app.PersistSettings();
-  const LaunchCommand cmd = BuildLaunchCommand(app.root, app.exe_dir, app.settings, app.gpus);
+  std::filesystem::path active_mods_manifest;
+  std::string mod_err;
+  if (!app.mod_manager.PrepareLaunchManifest(app.root, app.settings, active_mods_manifest,
+                                             mod_err)) {
+    app.SetStatus(mod_err, true);
+    return;
+  }
+  const LaunchCommand cmd =
+      BuildLaunchCommand(app.root, app.exe_dir, app.settings, app.gpus, active_mods_manifest);
   if (!cmd.error.empty()) {
     app.SetStatus(cmd.error, true);
     return;
@@ -283,6 +293,11 @@ gboolean OnCanvasDraw(GtkWidget* widget, cairo_t* cr, gpointer user_data) {
         app.save_editor.Open(app.root);
         app.page = Page::kSaveEditor;
       },
+      [&app] {
+        app.mod_manager.Open(app.root, app.settings);
+        app.page = Page::kMods;
+      },
+      app.mod_manager.MainButtonLabel(app.settings),
       [&app] { app.PersistSettings(); },
       [&app] { app.QueueRedraw(); },
   };
@@ -306,6 +321,12 @@ gboolean OnCanvasDraw(GtkWidget* widget, cairo_t* cr, gpointer user_data) {
     case Page::kSaveEditor:
       app.save_editor.Paint(ctx, app.logo, GTK_WINDOW(app.window), app.IsGameRunning(),
                             [&app] { app.page = Page::kMain; });
+      break;
+    case Page::kMods:
+      app.mod_manager.Paint(
+          ctx, app.root, app.settings, app.logo, GTK_WINDOW(app.window), app.IsGameRunning(),
+          [&app] { app.PersistSettings(); },
+          [&app] { app.page = Page::kMain; });
       break;
   }
   DrawInfoPopupOverlay(ctx, app.info);
@@ -352,7 +373,7 @@ gboolean OnLeave(GtkWidget*, GdkEventCrossing*, gpointer user_data) {
 
 gboolean OnScroll(GtkWidget*, GdkEventScroll* event, gpointer user_data) {
   auto& app = *static_cast<LauncherWindow*>(user_data);
-  if (app.page != Page::kSaveEditor) return FALSE;
+  if (app.page != Page::kSaveEditor && app.page != Page::kMods) return FALSE;
   double delta = 0.0;
   if (event->direction == GDK_SCROLL_UP) {
     delta = -1.0;
@@ -363,7 +384,9 @@ gboolean OnScroll(GtkWidget*, GdkEventScroll* event, gpointer user_data) {
   } else {
     return FALSE;
   }
-  if (app.save_editor.HandleScroll(delta)) {
+  const bool handled = app.page == Page::kSaveEditor ? app.save_editor.HandleScroll(delta)
+                                                     : app.mod_manager.HandleScroll(delta);
+  if (handled) {
     app.QueueRedraw();
     return TRUE;
   }
@@ -377,6 +400,7 @@ gboolean OnButtonRelease(GtkWidget*, GdkEventButton* event, gpointer user_data) 
   app.input.CancelCapture();
   const int hit = HitTest(app, event->x, event->y);
   if (app.page == Page::kSaveEditor && app.save_editor.HandleClickBeforeHit(hit)) return TRUE;
+  if (app.page == Page::kMods && app.mod_manager.HandleClickBeforeHit(hit)) return TRUE;
 
   if (hit >= 0 && hit < static_cast<int>(app.hits.size())) {
     const Page before = app.page;
@@ -391,7 +415,7 @@ gboolean OnButtonRelease(GtkWidget*, GdkEventButton* event, gpointer user_data) 
     app.hover = -1;
     UpdateCursor(app, -1);
     app.QueueRedraw();
-  } else if (was_capturing || app.page == Page::kSaveEditor) {
+  } else if (was_capturing || app.page == Page::kSaveEditor || app.page == Page::kMods) {
     app.QueueRedraw();
   }
   return TRUE;
@@ -415,6 +439,14 @@ gboolean OnKeyPress(GtkWidget*, GdkEventKey* event, gpointer user_data) {
   if (app.page == Page::kSaveEditor) {
     bool leave = false;
     if (app.save_editor.HandleKey(kv, GTK_WINDOW(app.window), app.IsGameRunning(), leave)) {
+      if (leave) app.page = Page::kMain;
+      app.QueueRedraw();
+      return TRUE;
+    }
+  }
+  if (app.page == Page::kMods) {
+    bool leave = false;
+    if (app.mod_manager.HandleKey(kv, event->string, GTK_WINDOW(app.window), leave)) {
       if (leave) app.page = Page::kMain;
       app.QueueRedraw();
       return TRUE;
@@ -473,6 +505,7 @@ int main(int argc, char** argv) {
       sizeof(doax2_launcher_assets::kAssetPhotoFxaaJpg));
 
   app.settings = doax2_launcher::LoadSettings(app.root);
+  app.mod_manager.RefreshSummary(app.root, app.settings);
   app.modes = CollectDisplayModes(app.settings.width, app.settings.height);
   app.gpus = doax2_launcher::EnumerateVulkanGpus();
 

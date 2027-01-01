@@ -66,9 +66,10 @@ A normal play session logs only those two lines and continues cleanly.
 - **Profiler**: Release builds do not enable the Tracy profiler client (which
   would otherwise open a local TCP port).
 - **Launcher**: `CCs-DOAX2-Linux-Recomp-Launcher` starts `out/game/doax2`, monitors its
-  exit via GLib child watch, edits local `config/launcher.ini` and `ups.dat`
-  saves, and can open local folders via `xdg-open`. It links no HTTP client
-  library and makes zero network connections.
+  exit via GLib child watch, edits local `config/launcher.ini`, `config/mods.toml`,
+  `config/active_mods.toml`, and `ups.dat` saves, discovers local mod folders under
+  `mods/`, and can open local folders via `xdg-open`. It links no HTTP client
+  library and makes zero network connections (including inside the Mod Manager).
 - **Local IPC**: Normal desktop IPC stays local: Vulkan to the GPU driver,
   X11/Wayland display server, PipeWire/PulseAudio/ALSA audio, evdev/hidraw
   input, and filesystem access to game, save, photo, and log folders.

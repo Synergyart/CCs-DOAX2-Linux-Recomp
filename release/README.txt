@@ -1,4 +1,4 @@
-CC's DOAX2 Linux Recomp v1.0.8 - native Linux x86_64 port of Dead or Alive Xtreme 2 (Xbox 360)
+CC's DOAX2 Linux Recomp v1.1.0 - native Linux x86_64 port of Dead or Alive Xtreme 2 (Xbox 360)
 
 This package does NOT include the game. You need your own copy of
 Dead or Alive Xtreme 2 for the Xbox 360 (retail disc, title ID 544307D2).
@@ -7,6 +7,13 @@ Dead or Alive Xtreme 2 for the Xbox 360 (retail disc, title ID 544307D2).
    the source repository) into "extracted game files here" (or "game"), so
    that default.xex sits directly inside it.
 2. Run "./CCs-DOAX2-Linux-Recomp-Launcher", choose 30 FPS or 60 FPS, and press PLAY.
+   - MODS (left column above FRAME RATE): drop per-mod subfolders into "mods/"
+     (with a mod.toml inside), toggle mods ON/OFF, set #1 top-wins load order,
+     switch profiles, use SAFE MODE to bypass all mods, configure per-mod
+     OPTIONS..., browse/extract vanilla archive entries, or generate starter
+     mod templates. Four official example mods are included in "mods/":
+     "volleyball-camera-views", "cpu-difficulty", "slot-machine-odds", and
+     "pool-hopping-prompts".
    - SETTINGS: Continuous Music Playback, Winnings Multiplier, FPS overlay,
      diagnostic logging, and the logs folder.
    - PHOTO SETTINGS: Save Photos to PC (full-resolution PNGs of your in-game
@@ -34,7 +41,8 @@ Controls: Xbox, PlayStation, Switch, and standard Linux controllers work; the
 bottom face button (Xbox A, PlayStation Cross, Switch B) confirms. The
 keyboard works as a controller too: Enter = Start, Space = A,
 Backspace = B, W A S D = left stick, arrow keys = D-pad. Change keys and
-controller buttons on the launcher's INPUT page.
+controller buttons on the launcher's INPUT page. Press F8 in-game to open
+Mod Controls when mods are enabled.
 
 Network: neither the game nor the launcher uses the internet or your local
 network. Every guest network call is blocked by default, and no port is opened.

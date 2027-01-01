@@ -1,6 +1,8 @@
 #include "generated/default/doax2_pch.h"
+#include "doax2_hires_photos.h"
 #include "doax2_paths.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <ctime>
@@ -19,17 +21,29 @@ REXCVAR_DEFINE_BOOL(doax2_hires_photos, false, "DOAX2",
 
 namespace hires_photos {
 
+inline std::atomic<int32_t> g_arm_counter{1000};
+inline std::atomic<int32_t> g_request_counter{0};
+
 inline std::filesystem::path PhotoFolder() {
   const auto install_root = doax2::ResolveInstallRootFrom(
       rex::filesystem::GetExecutableFolder(), std::filesystem::current_path());
   return doax2::ResolvePhotoFolder(rex::cvar::GetFlagByName("user_data_root"), install_root);
 }
 
-inline void Request(uint8_t* base) {
-  const uint32_t index = REX_LOAD_U32(0x83296D30);
-  if (index > 8) return;
-  const uint32_t buffer = 0x82E96CA0 + (index << 20);
-  if (REX_LOAD_U32(buffer) != 0x5054432B) return;
+inline std::string SanitizeTag(std::string_view tag) {
+  std::string out;
+  out.reserve(32);
+  for (char ch : tag) {
+    const bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                    (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+    if (!ok) continue;
+    out.push_back(ch);
+    if (out.size() >= 32) break;
+  }
+  return out;
+}
+
+inline void SaveWithOptionalTag(std::string_view tag) {
   const auto now = std::chrono::system_clock::now();
   const std::time_t t = std::chrono::system_clock::to_time_t(now);
   std::tm local{};
@@ -37,20 +51,45 @@ inline void Request(uint8_t* base) {
   const auto folder = PhotoFolder();
   std::error_code folder_ec;
   std::filesystem::create_directories(folder, folder_ec);
-  const std::string stamp = fmt::format("{:04}-{:02}-{:02}_{:02}-{:02}-{:02}", local.tm_year + 1900,
-                                        local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min,
-                                        local.tm_sec);
+  std::string stamp = fmt::format("{:04}-{:02}-{:02}_{:02}-{:02}-{:02}", local.tm_year + 1900,
+                                  local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min,
+                                  local.tm_sec);
+  const std::string clean_tag = SanitizeTag(tag);
+  if (!clean_tag.empty()) {
+    stamp += '_';
+    stamp += clean_tag;
+  }
   auto path = folder / (stamp + ".png");
   for (int n = 2; std::filesystem::exists(path) && n < 100; ++n) {
     path = folder / fmt::format("{}_{}.png", stamp, n);
   }
-  static int request = 0;
+  const int32_t req = g_request_counter.fetch_add(1, std::memory_order_relaxed) + 1;
   const auto u8 = path.u8string();
   rex::cvar::SetFlagByName("hires_resolve_capture_path", std::string(u8.begin(), u8.end()));
-  rex::cvar::SetFlagByName("hires_resolve_capture_request", std::to_string(++request));
+  rex::cvar::SetFlagByName("hires_resolve_capture_request", std::to_string(req));
   REXLOG_INFO("DOAX2 photo: -> {}", std::string(u8.begin(), u8.end()));
 }
 
+inline void Request(uint8_t* base) {
+  const uint32_t index = REX_LOAD_U32(0x83296D30);
+  if (index > 8) return;
+  const uint32_t buffer = 0x82E96CA0 + (index << 20);
+  if (REX_LOAD_U32(buffer) != 0x5054432B) return;
+  SaveWithOptionalTag({});
+}
+
+}
+
+void Doax2ArmStudioPhotoCapture() {
+  if (rex::cvar::GetFlagInfo("hires_resolve_capture") != nullptr) {
+    rex::cvar::SetFlagByName("hires_resolve_capture", "true");
+  }
+  const int32_t arm = hires_photos::g_arm_counter.fetch_add(1, std::memory_order_relaxed) + 1;
+  rex::cvar::SetFlagByName("hires_resolve_capture_arm", std::to_string(arm));
+}
+
+void Doax2RequestStudioPhotoSave(std::string_view tag) {
+  hires_photos::SaveWithOptionalTag(tag);
 }
 
 REX_EXTERN(__imp__sub_82781150);
@@ -67,8 +106,8 @@ REX_HOOK_RAW(sub_82781150) {
 REX_EXTERN(__imp__sub_824110C0);
 REX_HOOK_RAW(sub_824110C0) {
   if (REXCVAR_GET(doax2_hires_photos)) {
-    static int32_t arm = 1000;
-    rex::cvar::SetFlagByName("hires_resolve_capture_arm", std::to_string(++arm));
+    const int32_t arm = hires_photos::g_arm_counter.fetch_add(1, std::memory_order_relaxed) + 1;
+    rex::cvar::SetFlagByName("hires_resolve_capture_arm", std::to_string(arm));
   }
   __imp__sub_824110C0(ctx, base);
 }

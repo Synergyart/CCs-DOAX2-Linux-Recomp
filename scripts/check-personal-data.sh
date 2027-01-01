@@ -59,7 +59,7 @@ for extra in "${EXTRA_PATTERNS[@]}"; do
 done
 
 COMBINED_REGEX="$(IFS='|'; echo "${PATTERNS[*]}")"
-FORBIDDEN_PATH_REGEX='(^|/)(userdata|logs|captures|Backups|save-backup|photos|extracted game files here)(/|$)|\.(log|dmp|rdc|iso|xex|xexp|xcp|sfd|xwb|xgs|afs|stfs)$|(^|/)launcher\.ini$|B13EBABEBABEBABE'
+FORBIDDEN_PATH_REGEX='(^|/)(userdata|logs|captures|Backups|save-backup|photos|mods|textures-dump|extracted game files here)(/|$)|\.(log|dmp|rdc|iso|xex|xexp|xcp|sfd|xwb|xgs|afs|stfs)$|(^|/)(launcher\.ini|mods\.toml|active_mods\.toml)$|B13EBABEBABEBABE'
 ALLOWED_PUBLIC_REGEX='Synergyart/CCs-DOAX2-Linux-Recomp|hibikifukui22/Dead-or-Alive-Xtreme-2-Recompilation|Copyright \(c\) [0-9-]+,? Synergyart'
 
 FILES=()
@@ -79,6 +79,13 @@ else
         -print0)
 fi
 
+is_allowed_mod_path() {
+    local p="$1"
+    [[ "$p" == *".."* ]] && return 1
+    [[ "$p" =~ \.(log|dmp|rdc|iso|xex|xexp|xcp|sfd|xwb|xgs|afs|stfs)$|(^|/)(launcher\.ini|mods\.toml|active_mods\.toml)$|B13EBABEBABEBABE ]] && return 1
+    [[ "$p" == "mods/README.md" || "$p" == mods/volleyball-camera-views/* || "$p" == mods/cpu-difficulty/* || "$p" == mods/slot-machine-odds/* || "$p" == mods/pool-hopping-prompts/* ]]
+}
+
 PROBLEMS=()
 
 if [[ "$TARGET_DIR" == "$PROJECT_ROOT" ]] && git -C "$PROJECT_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -86,7 +93,9 @@ if [[ "$TARGET_DIR" == "$PROJECT_ROOT" ]] && git -C "$PROJECT_ROOT" rev-parse --
         [[ -z "$staged" ]] && continue
         if [[ "$staged" == game/* && "$staged" != "game/README.md" ]]; then
             PROBLEMS+=("staged forbidden path: $staged")
-        elif [[ "$staged" =~ ^(generated|out|userdata|Backups|save-backup|photos)/ || "$staged" == "config/launcher.ini" || "$staged" == "CCs-DOAX2-Linux-Recomp-Launcher" || "$staged" == */CCs-DOAX2-Linux-Recomp-Launcher || "$staged" == *.map || "$staged" == "CMakeUserPresets.json" || "$staged" == */CMakeUserPresets.json ]]; then
+        elif [[ "$staged" == mods/* ]] && ! is_allowed_mod_path "$staged"; then
+            PROBLEMS+=("staged forbidden path: $staged")
+        elif [[ "$staged" =~ ^(generated|out|userdata|Backups|save-backup|photos|textures-dump)/ || "$staged" == "config/launcher.ini" || "$staged" == "config/mods.toml" || "$staged" == "config/active_mods.toml" || "$staged" == "CCs-DOAX2-Linux-Recomp-Launcher" || "$staged" == */CCs-DOAX2-Linux-Recomp-Launcher || "$staged" == *.map || "$staged" == "CMakeUserPresets.json" || "$staged" == */CMakeUserPresets.json ]]; then
             PROBLEMS+=("staged forbidden path: $staged")
         fi
     done < <(git -C "$PROJECT_ROOT" diff --cached --name-only)
@@ -98,7 +107,7 @@ for rel in "${FILES[@]}"; do
     [[ "$rel" == sdk/rexglue-sdk/thirdparty/* ]] && continue
     [[ "$rel" == sdk/rexglue-sdk/out/* ]] && continue
 
-    if [[ "$rel" =~ $FORBIDDEN_PATH_REGEX ]]; then
+    if [[ "$rel" =~ $FORBIDDEN_PATH_REGEX ]] && ! is_allowed_mod_path "$rel"; then
         PROBLEMS+=("forbidden file: $rel")
         continue
     fi

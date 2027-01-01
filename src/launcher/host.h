@@ -62,7 +62,10 @@ std::string VulkanDeviceFlagValue(const std::string& vulkan_gpu,
 
 void PrepareChildEnvironment();
 void SpawnDetached(const std::filesystem::path& cwd, const std::vector<std::string>& args);
+void OpenFolder(const std::filesystem::path& root, const std::filesystem::path& folder);
 void OpenLogsFolder(const std::filesystem::path& root);
+bool WriteFileAtomic(const std::filesystem::path& target, std::string_view content,
+                     std::string& error);
 pid_t SpawnGameProcess(const LaunchCommand& cmd);
 
 }

@@ -87,6 +87,32 @@ On Vulkan:
 - `vulkan_direct_resolve_verify`, `vulkan_doax2_resolve_census`: diagnostic
   flags for resolve verification.
 
+## Mod Manager GPU hooks
+
+When `--doax2_mods_enabled=true` (or `--doax2_mods_dump_textures=true`),
+`src/doax2_mod_renderer.cpp` configures `rex::graphics::ModRendererRegistry`
+inside `librexruntime.so`, which `librexgpu-xenos.so` consumes across the DSO
+boundary with zero overhead when mods are disabled:
+
+- **Async texture dumper & HD replacement (`mod_texture_io.{h,cpp}`, `texture_cache.{h,cpp}`)**:
+  Hashes visible base-mip guest texels on CPU (`XXH3_64bits`), skips GPU-written
+  render targets via `DescribeRangeOrigin`, writes dumps (`--doax2_mods_dump_format=png|dds`)
+  on a background writer thread, and uploads background-decoded PNG/DDS/BCn
+  replacements as `VK_IMAGE_VIEW_TYPE_2D_ARRAY` / `UNORM` images (preserving
+  shader PWL gamma) with full mipmap sampler support and LRU VRAM eviction under
+  `--doax2_mods_vram_budget_mb` (default `1024`).
+- **Post-FX compute stack & material presets (`command_processor.{h,cpp}`, `hires_capture.cpp`)**:
+  Compiles `shaders/postfx/*.glsl` via `glslang`, validates SPIR-V with
+  `SpirvToolsContext`, dispatches enabled passes in `IssueSwap` (and on
+  high-resolution photo captures when `--doax2_mods_postfx_in_photos=true`), and
+  applies float4 `[[material_preset]]` constant overrides in `UpdateBindings`.
+- **Guest SPIR-V cache isolation (`shader.{h,cpp}`, `pipeline_cache.cpp`)**:
+  Optional per-draw `.spv` overrides in `shaders/guest/` bypass disk writes to
+  `.xsh`, `.vk.xpso`, and `.vulkan_pipelines.bin` so vanilla shader caches stay
+  uncontaminated.
+
+See [ModManager.md](ModManager.md) for usage and shader contracts.
+
 ## Measured performance (Linux)
 
 On CachyOS x86_64 with an NVIDIA RTX 5090 (Open Kernel Module, X11, strict

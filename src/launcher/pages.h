@@ -13,7 +13,7 @@
 
 namespace doax2_launcher {
 
-enum class Page { kMain, kSettings, kGraphics, kInput, kPhotos, kSaveEditor };
+enum class Page { kMain, kSettings, kGraphics, kInput, kPhotos, kSaveEditor, kMods };
 
 struct InfoPopup {
   std::string title;
@@ -35,6 +35,8 @@ struct PageEnv {
   std::function<void(Page)> navigate;
   std::function<void()> launch_game;
   std::function<void()> open_save_editor;
+  std::function<void()> open_mods;
+  std::string mods_button_label;
   std::function<void()> persist_settings;
   std::function<void()> queue_redraw;
 };

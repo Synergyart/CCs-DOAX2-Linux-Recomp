@@ -22,7 +22,7 @@ speed.
 > Not affiliated with or endorsed by Koei Tecmo, Team NINJA or Microsoft.
 > All trademarks belong to their respective owners.
 
-Current version: **1.0.8** (see [CHANGELOG.md](CHANGELOG.md)).
+Current version: **1.1.0** (see [CHANGELOG.md](CHANGELOG.md)).
 
 ## Supported game version
 
@@ -75,7 +75,11 @@ ctest --test-dir out/game --output-on-failure
    game partition directly from XISO, XGD2, or XGD3 `.iso` images without
    modifying the source image.
 2. Run `./CCs-DOAX2-Linux-Recomp-Launcher`, choose 30 or 60 FPS, and press
-   **PLAY**. The main screen provides five configuration screens:
+   **PLAY**. The main screen provides six configuration screens:
+   - **MODS**: Enable, disable, and reorder mods in `mods/`, switch profiles,
+     toggle Safe Mode or the Texture Dumper, configure per-mod options, inspect
+     conflicts, browse/extract vanilla archive entries, and scaffold starter
+     mod templates (see [Mod manager](#mod-manager)).
    - **SETTINGS**: Continuous Music Playback, Winnings Multiplier, FPS overlay,
      diagnostic logging, and the logs folder.
    - **PHOTO SETTINGS**: Save Photos to PC (full-resolution PNGs in `photos/`),
@@ -101,6 +105,33 @@ Minigame Available). Nothing is written until you press **Save**, and
 explains every control. The file format (derived from reverse engineering the
 classic 2012 DOAX2 save editor format) is documented in
 [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md).
+
+### Mod manager
+
+Open **MODS** from the launcher's main screen to manage non-destructive mods
+stored in `mods/` next to the launcher. Drop each mod into its own subfolder
+(`mods/<mod-name>/mod.toml`), toggle mods on or off, set `#1` top-wins load
+order, switch saved profiles, browse/extract vanilla AFS entries, generate
+starter templates in **Creator Tools**, or enable **Safe Mode** to launch with
+exact stock behavior.
+
+Four official example mods are bundled in `mods/` (disabled by default):
+- [Volleyball Camera Views](mods/volleyball-camera-views/README.md): Adds
+  **Back View**, **In-Game View**, and **Top View** (`Behind Court` or
+  `Broadcast Side`) with `F6` quick-cycle and camera-relative movement.
+- [CPU Difficulty](mods/cpu-difficulty/README.md): Adds **Chill**, **Normal**,
+  and **Hard** CPU difficulty scaling across 6 player-vs-CPU minigames.
+- [Slot Machine Odds](mods/slot-machine-odds/README.md): Adds configurable
+  odds presets (`Boosted`, `Lucky`, `Jackpot Fever`, `Vanilla`) and jackpot
+  focus modes (`3-Girl` and `777`) across all 9 Casino slot machines.
+- [Pool Hopping Button Prompts](mods/pool-hopping-prompts/README.md): Draws
+  floating 3D-projected Xbox 360 button badges (`A`/`B`/`X`/`Y` + `TAP`/`HOLD`)
+  directly above upcoming Pool Hopping pads.
+
+See [docs/ModManager.md](docs/ModManager.md) for the complete player and
+mod-creator guide (Virtual AFS, HD texture dumping and replacement, Post-FX
+compute shaders, declarative TOML patches, sandboxed Lua 5.4 scripting with
+3D-projected HUD overlays, and security model).
 
 ## Renderers
 
@@ -133,6 +164,7 @@ The keyboard also works alongside a connected controller:
 | D-pad | Arrow keys |
 
 Customize bindings and reset to defaults on the launcher's **INPUT** page.
+When mods are enabled, press `F8` in-game to open the **Mod Controls** overlay.
 
 ## Network access
 
@@ -173,6 +205,7 @@ guest sockets locally.
 - [GLOSSARY.md](GLOSSARY.md): Authoritative domain and architecture vocabulary
 - [docs/BUILDING.md](docs/BUILDING.md): Complete Linux dependency and build instructions
 - [docs/LINUX.md](docs/LINUX.md): Multi-GPU selection, presentation pacing, audio, input, and troubleshooting
+- [docs/ModManager.md](docs/ModManager.md): Complete player and mod-creator guide (Virtual AFS, HD textures, Post-FX shaders, TOML patches, sandboxed Lua 5.4 + 3D-projected HUD API, `F8` overlay, and security model)
 - [docs/NATIVE-RENDERER.md](docs/NATIVE-RENDERER.md): In-band `DXNR` markers, Vulkan screen copies, and performance architecture
 - [docs/NETWORK.md](docs/NETWORK.md): Guest socket blocking and local-only IPC model
 - [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md): Binary layout of `ups.dat`
@@ -183,8 +216,9 @@ guest sockets locally.
 
 | Path | Contents |
 |---|---|
-| `src/` | Game runtime (`main.cpp`, `doax2_app.h`, `doax2_60fps.cpp`, `doax2_native60_*.h` timing/minigame headers, `doax2_d3d_trace.cpp`, extracted subsystems for photos, money, music bridge, FMV skip, gimbal fix, census, and paths) |
-| `src/launcher/` | Modular native Linux launcher: GUI-free `doax2_launcher_core` static library and GTK3/Cairo/SDL3 `doax2_public_launcher` |
+| `src/` | Game runtime (`main.cpp`, `doax2_app.h`, `doax2_60fps.cpp`, `doax2_native60_*.h` timing/minigame headers, `doax2_d3d_trace.cpp`, Mod Manager runtime `doax2_mod_*` / `doax2_virtual_afs` / `doax2_afs_catalog`, plus extracted subsystems for photos, money, music bridge, FMV skip, gimbal fix, census, and paths) |
+| `src/launcher/` | Modular native Linux launcher: GUI-free `doax2_launcher_core` static library (config, save core, mod core) and GTK3/Cairo/SDL3 `doax2_public_launcher` (pages, Save Editor, Mod Manager) |
+| `thirdparty/lua-5.4/` | Vendored Lua 5.4.7 static C library used by the sandboxed mod script host |
 | `resources/launcher/` | Launcher art (`background.jpg`, `logo.png`, `icon.png`, controller and photo examples) embedded at build time |
 | `resources/readme/` | Game logo shown at the top of this page |
 | `config/`, `doax2_manifest.toml` | ReXGlue code generation manifest (function boundaries, fibers) |
@@ -192,9 +226,10 @@ guest sockets locally.
 | `sdk/rexglue-sdk/` | ReXGlue SDK v0.10.0 (git submodule) |
 | `install.sh` | Automatic one-command Linux installer (SDK setup, ISO extraction, codegen, build, CTest, and launcher startup) |
 | `scripts/` | Linux setup, ISO extraction, codegen, build, asset embedding, personal-data scan, and analysis helpers |
-| `tests/`, `tools/` | Host-side CTests (9 targets) and `stfs_extract` utility |
-| `docs/`, `GLOSSARY.md` | Build, Linux runtime, renderer, network, release, save format, ADRs (`docs/adr/`), glossary, and development notes (`docs/notes/`) |
+| `tests/`, `tools/` | Host-side CTests (13 targets) and `stfs_extract` utility |
+| `docs/`, `GLOSSARY.md` | Build, Linux runtime, Mod Manager, renderer, network, release, save format, ADRs (`docs/adr/`), glossary, and development notes (`docs/notes/`) |
 | `.agents/skills/verify-doax2/` | Project-local end-to-end verification skill, helper scripts, and feature map |
+| `mods/` | User mods folder (gitignored except `mods/README.md` and the four official example mods `volleyball-camera-views/`, `cpu-difficulty/`, `slot-machine-odds/`, and `pool-hopping-prompts/`) |
 | `game/` | Your extracted game files go here (ignored by git) |
 
 ## Credits & upstream

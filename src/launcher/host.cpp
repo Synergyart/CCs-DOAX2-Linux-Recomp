@@ -2,14 +2,18 @@
 #include "launcher/host.h"
 
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <vulkan/vulkan.h>
 
 #include <array>
+#include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <charconv>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -413,11 +417,62 @@ void SpawnDetached(const std::filesystem::path& cwd, const std::vector<std::stri
   waitpid(first, &status, 0);
 }
 
-void OpenLogsFolder(const std::filesystem::path& root) {
-  const auto logs = root / "out" / "game" / "logs";
+void OpenFolder(const std::filesystem::path& root, const std::filesystem::path& folder) {
   std::error_code ec;
-  std::filesystem::create_directories(logs, ec);
-  SpawnDetached(root, {"xdg-open", logs.string()});
+  std::filesystem::create_directories(folder, ec);
+  SpawnDetached(root, {"xdg-open", folder.string()});
+}
+
+void OpenLogsFolder(const std::filesystem::path& root) {
+  OpenFolder(root, root / "out" / "game" / "logs");
+}
+
+bool WriteFileAtomic(const std::filesystem::path& target, std::string_view content,
+                     std::string& error) {
+  std::error_code ec;
+  if (target.has_parent_path()) {
+    std::filesystem::create_directories(target.parent_path(), ec);
+    if (ec) {
+      error = "Could not create parent folder: " + ec.message();
+      return false;
+    }
+  }
+  static std::atomic<std::uint64_t> seq{0};
+  const std::uint64_t tag = seq.fetch_add(1, std::memory_order_relaxed);
+  const std::filesystem::path temp =
+      target.string() + ".tmp." + std::to_string(getpid()) + "." + std::to_string(tag);
+  const int fd = open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
+  if (fd < 0) {
+    error = "Could not create temp file: " + std::string(std::strerror(errno));
+    return false;
+  }
+  std::size_t written = 0;
+  bool ok = true;
+  while (written < content.size()) {
+    const ssize_t n = write(fd, content.data() + written, content.size() - written);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      ok = false;
+      break;
+    }
+    written += static_cast<std::size_t>(n);
+  }
+  if (ok && fsync(fd) != 0) ok = false;
+  if (close(fd) != 0) ok = false;
+  if (!ok) {
+    const int saved = errno;
+    std::filesystem::remove(temp, ec);
+    error = "Could not write file: " + std::string(std::strerror(saved));
+    return false;
+  }
+  if (std::rename(temp.c_str(), target.c_str()) != 0) {
+    const int saved = errno;
+    std::filesystem::remove(temp, ec);
+    error = "Could not replace file: " + std::string(std::strerror(saved));
+    return false;
+  }
+  error.clear();
+  return true;
 }
 
 pid_t SpawnGameProcess(const LaunchCommand& cmd) {

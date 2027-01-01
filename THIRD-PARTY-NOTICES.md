@@ -63,6 +63,7 @@ endorsed by Koei Tecmo or Microsoft.
 | glslang | BSD 3-Clause and others (see its LICENSE.txt) |
 | Tracy (profiling builds only) | BSD 3-Clause |
 | RenderDoc in-app API header | MIT |
+| Lua 5.4.7 (vendored in `thirdparty/lua-5.4/`, Copyright (C) 1994-2024 Lua.org, PUC-Rio) | MIT |
 
 ## Dynamically linked Linux system libraries (`CCs-DOAX2-Linux-Recomp-Launcher`, `doax2`)
 

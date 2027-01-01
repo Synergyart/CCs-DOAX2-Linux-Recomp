@@ -1,0 +1,54 @@
+schema_version = 1
+
+[mod]
+id = "pool-hopping-prompts"
+name = "Pool Hopping Button Prompts"
+version = "1.0.0"
+author = "DOAX2 Mod Suite"
+description = "Displays floating Xbox 360 controller button prompts (A/B/X/Y + TAP/HOLD) directly above upcoming Pool Hopping pads."
+game = "doax2"
+title_id = "544307D2"
+min_recomp_version = "1.1.0"
+tags = ["scripts"]
+default_priority = 130
+
+[capabilities]
+lua_script = true
+
+[options.enabled]
+type = "bool"
+label = "Show Floating Prompts"
+default = true
+
+[options.lookahead_pads]
+type = "int"
+label = "Lookahead Pads"
+default = 3
+min = 1
+max = 4
+
+[options.show_action_hint]
+type = "bool"
+label = "Show TAP / HOLD Hints"
+default = true
+
+[options.badge_scale]
+type = "float"
+label = "Badge Scale"
+default = 1.0
+min = 0.6
+max = 1.8
+step = 0.05
+
+[options.height_offset]
+type = "float"
+label = "Float Height (m)"
+default = 0.22
+min = 0.05
+max = 1.0
+step = 0.05
+
+[options.pulse_next]
+type = "bool"
+label = "Pulse Next Target"
+default = true

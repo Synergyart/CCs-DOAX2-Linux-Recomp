@@ -75,6 +75,16 @@ struct Settings {
   int money_multiplier = 1;
   bool keyboard = true;
   std::string vulkan_gpu = "auto";
+  bool mods_enabled = false;
+  bool mods_safe_mode = false;
+  std::string mods_dir = "mods";
+  std::string mods_profile = "Default";
+  bool mods_allow_native_plugins = false;
+  bool mods_dump_textures = false;
+  std::string mods_dump_dir;
+  std::string mods_dump_format = "png";
+  bool mods_postfx_in_photos = true;
+  int mods_vram_budget_mb = 1024;
   std::array<std::array<std::string, 2>, kKeyActionCount> keys = [] {
     std::array<std::array<std::string, 2>, kKeyActionCount> defaults;
     for (std::size_t i = 0; i < kKeyActionCount; ++i) {
@@ -107,6 +117,7 @@ std::string AssignPad(Settings& s, std::size_t action, int slot, const std::stri
 LaunchCommand BuildLaunchCommand(const std::filesystem::path& root,
                                  const std::filesystem::path& exe_dir,
                                  const Settings& s,
-                                 const std::vector<VulkanGpuInfo>& gpus);
+                                 const std::vector<VulkanGpuInfo>& gpus,
+                                 const std::filesystem::path& active_mods_manifest = {});
 
 }

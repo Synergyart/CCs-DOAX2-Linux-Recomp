@@ -4,6 +4,7 @@
 #include <fstream>
 #include <utility>
 
+#include "doax2_paths.h"
 #include "launcher/host.h"
 
 namespace doax2_launcher {
@@ -87,6 +88,21 @@ Settings LoadSettings(const std::filesystem::path& root) {
   s.keyboard = take_bool("keyboard", s.keyboard);
   const std::string gpu = TrimWhitespace(take_str("vulkan_gpu", s.vulkan_gpu));
   s.vulkan_gpu = gpu.empty() ? "auto" : gpu;
+  s.mods_enabled = take_bool("mods_enabled", s.mods_enabled);
+  s.mods_safe_mode = take_bool("mods_safe_mode", s.mods_safe_mode);
+  const std::string mods_dir = TrimWhitespace(take_str("mods_dir", s.mods_dir));
+  s.mods_dir = mods_dir.empty() ? "mods" : mods_dir;
+  const std::string mods_profile = TrimWhitespace(take_str("mods_profile", s.mods_profile));
+  s.mods_profile = mods_profile.empty() ? "Default" : mods_profile;
+  s.mods_allow_native_plugins =
+      take_bool("mods_allow_native_plugins", s.mods_allow_native_plugins);
+  s.mods_dump_textures = take_bool("mods_dump_textures", s.mods_dump_textures);
+  s.mods_dump_dir = TrimWhitespace(take_str("mods_dump_dir", s.mods_dump_dir));
+  const std::string dump_fmt = TrimWhitespace(take_str("mods_dump_format", s.mods_dump_format));
+  s.mods_dump_format = AsciiEqualsIgnoreCase(dump_fmt, "dds") ? "dds" : "png";
+  s.mods_postfx_in_photos = take_bool("mods_postfx_in_photos", s.mods_postfx_in_photos);
+  s.mods_vram_budget_mb =
+      std::clamp(take_int("mods_vram_budget_mb", s.mods_vram_budget_mb), 256, 8192);
 
   for (std::size_t i = 0; i < kKeyActionCount; ++i) {
     if (auto it = values.find(std::string("key_") + kKeyActions[i].id); it != values.end()) {
@@ -134,7 +150,19 @@ bool SaveSettings(const std::filesystem::path& root, const Settings& s) {
            << "photo_supersample=" << bool_str(s.photo_supersample) << '\n'
            << "money_multiplier=" << FormatInt(s.money_multiplier) << '\n'
            << "keyboard=" << bool_str(s.keyboard) << '\n'
-           << "vulkan_gpu=" << (s.vulkan_gpu.empty() ? "auto" : s.vulkan_gpu) << '\n';
+           << "vulkan_gpu=" << (s.vulkan_gpu.empty() ? "auto" : s.vulkan_gpu) << '\n'
+           << "mods_enabled=" << bool_str(s.mods_enabled) << '\n'
+           << "mods_safe_mode=" << bool_str(s.mods_safe_mode) << '\n'
+           << "mods_dir=" << (s.mods_dir.empty() ? "mods" : s.mods_dir) << '\n'
+           << "mods_profile=" << (s.mods_profile.empty() ? "Default" : s.mods_profile) << '\n'
+           << "mods_allow_native_plugins=" << bool_str(s.mods_allow_native_plugins) << '\n'
+           << "mods_dump_textures=" << bool_str(s.mods_dump_textures) << '\n'
+           << "mods_dump_dir=" << s.mods_dump_dir << '\n'
+           << "mods_dump_format="
+           << (AsciiEqualsIgnoreCase(s.mods_dump_format, "dds") ? "dds" : "png") << '\n'
+           << "mods_postfx_in_photos=" << bool_str(s.mods_postfx_in_photos) << '\n'
+           << "mods_vram_budget_mb=" << FormatInt(std::clamp(s.mods_vram_budget_mb, 256, 8192))
+           << '\n';
     for (std::size_t i = 0; i < kKeyActionCount; ++i) {
       output << "key_" << kKeyActions[i].id << '=' << s.keys[i][0] << ',' << s.keys[i][1] << '\n';
     }
@@ -279,7 +307,8 @@ std::string AssignPad(Settings& s, std::size_t action, int slot, const std::stri
 LaunchCommand BuildLaunchCommand(const std::filesystem::path& root,
                                  const std::filesystem::path& exe_dir,
                                  const Settings& s,
-                                 const std::vector<VulkanGpuInfo>& gpus) {
+                                 const std::vector<VulkanGpuInfo>& gpus,
+                                 const std::filesystem::path& active_mods_manifest) {
   LaunchCommand cmd;
   const bool native60 = s.frame_rate_mode == kMode60;
   if (native60 && !s.vsync) {
@@ -367,6 +396,29 @@ LaunchCommand BuildLaunchCommand(const std::filesystem::path& root,
     args.push_back("--doax2_native60_menu_transition_scale=2");
     args.push_back("--doax2_native60_menu_window_scale=4");
     args.push_back("--doax2_native60_menu_repeat_scale=2");
+  }
+  const bool run_mods = s.mods_enabled && !s.mods_safe_mode && !active_mods_manifest.empty();
+  args.push_back("--doax2_mods_enabled=" + bool_str(run_mods));
+  if (run_mods) {
+    const auto resolved_mods =
+        doax2::ResolveModsDir(s.mods_dir, root, doax2::ResolveHomeDir());
+    args.push_back("--doax2_mods_dir=" + resolved_mods.string());
+    args.push_back("--doax2_mods_manifest=" + active_mods_manifest.string());
+    args.push_back("--doax2_mods_allow_native_plugins=" +
+                   bool_str(s.mods_allow_native_plugins));
+    args.push_back("--doax2_mods_postfx_in_photos=" +
+                   bool_str(s.mods_postfx_in_photos));
+    args.push_back("--doax2_mods_vram_budget_mb=" +
+                   FormatInt(std::clamp(s.mods_vram_budget_mb, 256, 8192)));
+  }
+  if (s.mods_dump_textures) {
+    const auto dump_dir = s.mods_dump_dir.empty()
+                              ? (root / "textures-dump")
+                              : std::filesystem::path(s.mods_dump_dir);
+    args.push_back("--doax2_mods_dump_textures=true");
+    args.push_back("--doax2_mods_dump_dir=" + dump_dir.string());
+    args.push_back(std::string("--doax2_mods_dump_format=") +
+                   (AsciiEqualsIgnoreCase(s.mods_dump_format, "dds") ? "dds" : "png"));
   }
   return cmd;
 }

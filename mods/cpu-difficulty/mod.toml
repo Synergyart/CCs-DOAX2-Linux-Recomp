@@ -1,0 +1,52 @@
+schema_version = 1
+
+[mod]
+id = "cpu-difficulty"
+name = "CPU Difficulty"
+version = "1.0.0"
+author = "DOAX2 Mod Suite"
+description = "Adjusts CPU AI decision and reaction speed (Chill, Normal, Hard) across all 6 player-vs-CPU minigames."
+game = "doax2"
+title_id = "544307D2"
+min_recomp_version = "1.1.0"
+tags = ["scripts"]
+default_priority = 110
+
+[capabilities]
+lua_script = true
+
+[options.difficulty]
+type = "choice"
+label = "CPU Difficulty"
+default = "Chill"
+choices = ["Chill", "Normal", "Hard"]
+
+[options.volleyball]
+type = "bool"
+label = "Beach Volleyball"
+default = true
+
+[options.jetski]
+type = "bool"
+label = "Marine Race (Jet Ski)"
+default = true
+
+[options.pool_hopping]
+type = "bool"
+label = "Pool Hopping"
+default = true
+
+[options.tug_of_war]
+type = "bool"
+label = "Tug of War"
+default = true
+
+[options.butt_battle]
+type = "bool"
+label = "Butt Battle"
+default = true
+
+[options.beach_flags]
+type = "bool"
+label = "Beach Flags"
+default = true
