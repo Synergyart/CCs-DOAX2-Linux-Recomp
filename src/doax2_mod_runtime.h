@@ -55,13 +55,15 @@ inline constexpr uint32_t kGuestSpeedModifierAddr = 0x834262A4u;
 inline constexpr uint32_t kGuestMoneyArrayAddr = 0x83986D9Cu;
 inline constexpr uint32_t kGuestSceneCameraMgrAddr = 0x839BC0F0u;
 inline constexpr size_t kMaxModTextFileBytes = 256u * 1024u;
-inline constexpr size_t kMaxHudCommandsPerFrame = 256u;
+inline constexpr size_t kMaxHudCommandsPerFrame = 512u;
 
 enum class HudCommandKind : uint8_t {
   kXboxButton = 0,
   kText = 1,
   kCircle = 2,
   kChevron = 3,
+  kRect = 4,
+  kGirlIcon = 5,
 };
 
 enum class HudButtonType : uint8_t {
@@ -79,21 +81,29 @@ enum class HudTextAlign : uint8_t {
   kCenter = 0,
   kLeft = 1,
   kRight = 2,
+  kTopLeft = 3,
 };
 
 struct HudCommand {
   HudCommandKind kind = HudCommandKind::kXboxButton;
   HudButtonType button = HudButtonType::kA;
   HudTextAlign align = HudTextAlign::kCenter;
+  uint8_t girl_id = 0;
+  uint8_t expression = 0;
   float nx = 0.5f;
   float ny = 0.5f;
+  float nw = 0.0f;
+  float nh = 0.0f;
   float radius = 18.0f;
   float scale = 1.0f;
   float alpha = 1.0f;
   float pulse = 0.0f;
   float thickness = 2.0f;
+  float rounding = 0.0f;
   float bg_alpha = 0.0f;
+  float border_alpha = 0.0f;
   std::array<float, 4> color{1.0f, 1.0f, 1.0f, 1.0f};
+  std::array<float, 4> border_color{1.0f, 1.0f, 1.0f, 1.0f};
   bool chevron = false;
   bool filled = true;
   bool shadow = true;

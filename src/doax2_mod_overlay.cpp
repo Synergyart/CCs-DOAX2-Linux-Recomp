@@ -2,13 +2,20 @@
 
 #include <imgui.h>
 #include <rex/cvar.h>
+#include <rex/kernel/xboxkrnl/video.h>
 #include <rex/ui/flags.h>
+#include <rex/ui/immediate_drawer.h>
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
+#include <cmath>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
+#include "doax2_girl_icons.h"
 #include "doax2_mod_renderer.h"
 #include "doax2_mod_runtime.h"
 
@@ -518,6 +525,190 @@ void DrawXboxButtonCommand(ImDrawList* dl, const HudCommand& cmd, ImVec2 center,
   }
 }
 
+class ModHudIconCache {
+ public:
+  void SetResources(rex::ui::ImmediateDrawer* immediate_drawer,
+                    const std::filesystem::path& game_data_root) {
+    std::lock_guard lock(mutex_);
+    if (immediate_drawer) {
+      immediate_drawer_ = immediate_drawer;
+    }
+    if (!game_data_root.empty() && game_data_root != game_data_root_) {
+      game_data_root_ = game_data_root;
+      spr_afs_path_.clear();
+      spr_path_resolved_ = false;
+      attempted_.fill(false);
+    }
+  }
+
+  rex::ui::ImmediateTexture* GetOrLoad(uint8_t girl_id, uint8_t expression) {
+    if (girl_id >= kGirlIconCount || expression >= kGirlIconExpressionCount) {
+      return nullptr;
+    }
+    const size_t slot = size_t(girl_id) * size_t(kGirlIconExpressionCount) + size_t(expression);
+    rex::ui::ImmediateDrawer* drawer = nullptr;
+    std::filesystem::path spr_path;
+    {
+      std::lock_guard lock(mutex_);
+      if (attempted_[slot]) {
+        return textures_[slot].get();
+      }
+      if (!immediate_drawer_ || game_data_root_.empty()) {
+        return nullptr;
+      }
+      if (!spr_path_resolved_) {
+        spr_afs_path_ = FindSprAfsPath(game_data_root_);
+        spr_path_resolved_ = true;
+      }
+      attempted_[slot] = true;
+      drawer = immediate_drawer_;
+      spr_path = spr_afs_path_;
+    }
+
+    if (spr_path.empty()) {
+      return nullptr;
+    }
+    DecodedGirlIcon icon;
+    if (!LoadGirlFaceIconFromSprAfs(spr_path, girl_id, expression, icon)) {
+      return nullptr;
+    }
+    auto tex = drawer->CreateTexture(icon.width, icon.height,
+                                     rex::ui::ImmediateTextureFilter::kLinear, false,
+                                     icon.rgba.data());
+    std::lock_guard lock(mutex_);
+    if (drawer != immediate_drawer_) {
+      return nullptr;
+    }
+    textures_[slot] = std::move(tex);
+    return textures_[slot].get();
+  }
+
+  void Clear() {
+    std::array<std::unique_ptr<rex::ui::ImmediateTexture>,
+               size_t(kGirlIconCount) * size_t(kGirlIconExpressionCount)>
+        to_release;
+    {
+      std::lock_guard lock(mutex_);
+      to_release.swap(textures_);
+      attempted_.fill(false);
+      immediate_drawer_ = nullptr;
+      spr_afs_path_.clear();
+      spr_path_resolved_ = false;
+    }
+  }
+
+ private:
+  std::mutex mutex_;
+  rex::ui::ImmediateDrawer* immediate_drawer_ = nullptr;
+  std::filesystem::path game_data_root_;
+  std::filesystem::path spr_afs_path_;
+  bool spr_path_resolved_ = false;
+  std::array<std::unique_ptr<rex::ui::ImmediateTexture>,
+             size_t(kGirlIconCount) * size_t(kGirlIconExpressionCount)>
+      textures_;
+  std::array<bool, size_t(kGirlIconCount) * size_t(kGirlIconExpressionCount)> attempted_{};
+};
+
+ModHudIconCache& HudIconCache() {
+  static ModHudIconCache cache;
+  return cache;
+}
+
+float ResolveGuestDisplayAspect() {
+  rex::system::X_VIDEO_MODE mode{};
+  rex::kernel::xboxkrnl::VdQueryVideoMode(&mode);
+  const uint32_t dw = static_cast<uint32_t>(mode.display_width);
+  const uint32_t dh = static_cast<uint32_t>(mode.display_height);
+  if (dw > 0u && dh > 0u) {
+    const float aspect = float(dw) / float(dh);
+    if (std::isfinite(aspect) && aspect > 0.5f && aspect < 4.0f) {
+      return aspect;
+    }
+  }
+  return 16.0f / 9.0f;
+}
+
+void DrawHudRectCommand(ImDrawList* dl, const HudCommand& cmd, const GuestViewportRect& vp,
+                        ImVec2 pos, float ui_scale) {
+  const float w = cmd.nw * vp.width;
+  const float h = cmd.nh * vp.height;
+  ImVec2 pmin = pos;
+  if (cmd.align == HudTextAlign::kCenter) {
+    pmin.x -= w * 0.5f;
+    pmin.y -= h * 0.5f;
+  } else if (cmd.align == HudTextAlign::kLeft) {
+    pmin.y -= h * 0.5f;
+  } else if (cmd.align == HudTextAlign::kRight) {
+    pmin.x -= w;
+    pmin.y -= h * 0.5f;
+  }
+  const ImVec2 pmax(pmin.x + w, pmin.y + h);
+  const float rounding = cmd.rounding * ui_scale;
+  if (cmd.alpha > 0.005f) {
+    dl->AddRectFilled(pmin, pmax, ToImColor(cmd.color, cmd.alpha), rounding);
+  }
+  if (cmd.border_alpha > 0.005f && cmd.thickness > 0.01f) {
+    dl->AddRect(pmin, pmax, ToImColor(cmd.border_color, cmd.border_alpha), rounding,
+                ImDrawFlags_None, std::max(0.5f, cmd.thickness * ui_scale));
+  }
+}
+
+void DrawGirlIconCommand(ImDrawList* dl, const HudCommand& cmd, ImVec2 pos, float ui_scale) {
+  const float h = cmd.radius * ui_scale;
+  const float w = h * kGirlIconNaturalAspect;
+  ImVec2 pmin(pos.x - w * 0.5f, pos.y - h * 0.5f);
+  if (cmd.align == HudTextAlign::kLeft) {
+    pmin.x = pos.x;
+  } else if (cmd.align == HudTextAlign::kRight) {
+    pmin.x = pos.x - w;
+  }
+  const ImVec2 pmax(pmin.x + w, pmin.y + h);
+  const ImVec2 center((pmin.x + pmax.x) * 0.5f, (pmin.y + pmax.y) * 0.5f);
+
+  rex::ui::ImmediateTexture* tex = HudIconCache().GetOrLoad(cmd.girl_id, cmd.expression);
+  if (tex) {
+    dl->AddImage(reinterpret_cast<ImTextureID>(tex), pmin, pmax, ImVec2(0.0f, 0.0f),
+                 ImVec2(1.0f, 1.0f), ToImColor(1.0f, 1.0f, 1.0f, cmd.alpha));
+  } else {
+    const auto rgb = GetGirlFallbackRgb(cmd.girl_id);
+    const float rx = w * 0.46f;
+    const float ry = h * 0.46f;
+    dl->AddEllipseFilled(ImVec2(center.x, center.y + 1.5f * ui_scale),
+                         ImVec2(rx + 1.5f * ui_scale, ry + 1.5f * ui_scale),
+                         ToImColor(0.0f, 0.0f, 0.0f, 0.50f * cmd.alpha), 0.0f, 28);
+    dl->AddEllipseFilled(center, ImVec2(rx, ry),
+                         ToImColor(rgb[0], rgb[1], rgb[2], cmd.alpha), 0.0f, 28);
+    dl->AddEllipse(center, ImVec2(rx, ry), ToImColor(1.0f, 1.0f, 1.0f, 0.75f * cmd.alpha), 0.0f,
+                   28, std::max(1.0f, 1.2f * ui_scale));
+    const char* init = GetGirlFallbackInitials(cmd.girl_id);
+    ImFont* font = ImGui::GetFont();
+    const float fsz = std::clamp(h * 0.42f, 9.0f, 36.0f);
+    const ImVec2 tsz = font->CalcTextSizeA(fsz, FLT_MAX, 0.0f, init);
+    const ImVec2 tpos(center.x - tsz.x * 0.5f, center.y - tsz.y * 0.5f);
+    dl->AddText(font, fsz, ImVec2(tpos.x + 1.0f * ui_scale, tpos.y + 1.0f * ui_scale),
+                ToImColor(0.0f, 0.0f, 0.0f, 0.85f * cmd.alpha), init);
+    dl->AddText(font, fsz, tpos, ToImColor(1.0f, 1.0f, 1.0f, cmd.alpha), init);
+  }
+
+  if (cmd.border_alpha > 0.005f && cmd.thickness > 0.01f) {
+    const float ring_a = cmd.border_alpha * cmd.alpha;
+    const float ring_t = std::max(1.0f, cmd.thickness * ui_scale);
+    const ImVec2 ring_r(w * 0.475f, h * 0.475f);
+    dl->AddEllipse(center, ring_r, ToImColor(0.0f, 0.0f, 0.0f, 0.65f * ring_a), 0.0f, 32,
+                   ring_t + 1.4f * ui_scale);
+    dl->AddEllipse(center, ring_r, ToImColor(cmd.border_color, ring_a), 0.0f, 32, ring_t);
+  }
+}
+
+}
+
+void SetHudOverlayResources(rex::ui::ImmediateDrawer* immediate_drawer,
+                            const std::filesystem::path& game_data_root) {
+  HudIconCache().SetResources(immediate_drawer, game_data_root);
+}
+
+void ClearHudOverlayResources() {
+  HudIconCache().Clear();
 }
 
 ModHudDialog::ModHudDialog(rex::ui::ImGuiDrawer* imgui_drawer)
@@ -530,8 +721,8 @@ void ModHudDialog::OnDraw(ImGuiIO& io) {
   if (cmds.empty()) return;
 
   const bool letterbox = REXCVAR_GET(present_letterbox);
-  const GuestViewportRect vp =
-      ComputeGuestViewportRect(io.DisplaySize.x, io.DisplaySize.y, letterbox, GetCameraGuestAspect());
+  const GuestViewportRect vp = ComputeGuestViewportRect(
+      io.DisplaySize.x, io.DisplaySize.y, letterbox, ResolveGuestDisplayAspect());
   if (vp.width <= 1.0f || vp.height <= 1.0f) return;
 
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
@@ -541,7 +732,11 @@ void ModHudDialog::OnDraw(ImGuiIO& io) {
   dl->PushClipRect(ImVec2(vp.x, vp.y), ImVec2(vp.x + vp.width, vp.y + vp.height), true);
 
   for (const auto& cmd : cmds) {
-    if (cmd.alpha <= 0.005f) continue;
+    if (cmd.kind == HudCommandKind::kRect) {
+      if (cmd.alpha <= 0.005f && cmd.border_alpha <= 0.005f) continue;
+    } else if (cmd.alpha <= 0.005f) {
+      continue;
+    }
     const ImVec2 pos(vp.x + cmd.nx * vp.width, vp.y + cmd.ny * vp.height);
     switch (cmd.kind) {
       case HudCommandKind::kXboxButton:
@@ -563,6 +758,12 @@ void ModHudDialog::OnDraw(ImGuiIO& io) {
         DrawChevronTriangle(dl, pos, cmd.radius * ui_scale, cmd.pointing_up,
                             ToImColor(cmd.color, cmd.alpha),
                             ToImColor(0.05f, 0.07f, 0.11f, 0.90f * cmd.alpha), ui_scale);
+        break;
+      case HudCommandKind::kRect:
+        DrawHudRectCommand(dl, cmd, vp, pos, ui_scale);
+        break;
+      case HudCommandKind::kGirlIcon:
+        DrawGirlIconCommand(dl, cmd, pos, ui_scale);
         break;
     }
   }

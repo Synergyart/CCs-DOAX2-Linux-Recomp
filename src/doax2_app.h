@@ -110,6 +110,7 @@ class Doax2App : public rex::ReXApp {
   }
 
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
+    doax2_mods::SetHudOverlayResources(immediate_drawer(), game_data_root());
     rex::ui::RegisterBind("bind_mod_controls", "F8", "Toggle mod controls", [this, drawer] {
       if (mod_controls_dialog_) {
         mod_controls_dialog_.reset();
@@ -148,6 +149,7 @@ class Doax2App : public rex::ReXApp {
   }
 
   void OnPostSetup() override {
+    doax2_mods::SetHudOverlayResources(immediate_drawer(), game_data_root());
     if (doax2_mods::IsActive() && runtime() && runtime()->file_system()) {
       doax2::ModVfsConfig vfs_cfg =
           doax2_mods::BuildActiveModVfsConfig(game_data_root(), cache_root());
@@ -169,6 +171,7 @@ class Doax2App : public rex::ReXApp {
     doax2_mods::SetHudVisibilityCallback({});
     mod_hud_dialog_.reset();
     mod_controls_dialog_.reset();
+    doax2_mods::ClearHudOverlayResources();
     doax2_mods::Shutdown();
   }
 

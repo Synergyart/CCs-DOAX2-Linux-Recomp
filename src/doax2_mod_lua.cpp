@@ -932,6 +932,23 @@ struct LuaModHost::Impl {
   }
 
   static bool ParseHudColor(lua_State* L, int idx, std::array<float, 4>& out) {
+    if (lua_type(L, idx) == LUA_TNUMBER) {
+      int isint = 0;
+      const lua_Integer raw = lua_tointegerx(L, idx, &isint);
+      uint32_t rgb = 0u;
+      if (isint) {
+        rgb = static_cast<uint32_t>(raw) & 0xFFFFFFu;
+      } else {
+        const double dv = lua_tonumber(L, idx);
+        if (!std::isfinite(dv)) return false;
+        rgb = static_cast<uint32_t>(static_cast<int64_t>(dv)) & 0xFFFFFFu;
+      }
+      out[0] = float((rgb >> 16) & 0xFFu) / 255.0f;
+      out[1] = float((rgb >> 8) & 0xFFu) / 255.0f;
+      out[2] = float(rgb & 0xFFu) / 255.0f;
+      out[3] = 1.0f;
+      return true;
+    }
     if (!lua_istable(L, idx)) return false;
     std::array<float, 4> tmp = out;
     for (int i = 1; i <= 4; ++i) {
@@ -949,6 +966,35 @@ struct LuaModHost::Impl {
     }
     out = tmp;
     return true;
+  }
+
+  static bool ParseGirlExpression(lua_State* L, int idx, uint8_t& out) {
+    if (lua_isnil(L, idx)) {
+      return true;
+    }
+    if (lua_type(L, idx) == LUA_TNUMBER) {
+      int isint = 0;
+      const lua_Integer v = lua_tointegerx(L, idx, &isint);
+      if (!isint || v < 0 || v > 2) return false;
+      out = static_cast<uint8_t>(v);
+      return true;
+    }
+    if (lua_type(L, idx) == LUA_TSTRING) {
+      size_t len = 0;
+      const char* s = lua_tolstring(L, idx, &len);
+      if (!s) return false;
+      std::string low;
+      low.reserve(len);
+      for (size_t i = 0; i < len; ++i) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        low.push_back(static_cast<char>((c >= 'A' && c <= 'Z') ? (c - 'A' + 'a') : c));
+      }
+      if (low == "neutral") { out = 0u; return true; }
+      if (low == "happy") { out = 1u; return true; }
+      if (low == "unhappy") { out = 2u; return true; }
+      return false;
+    }
+    return false;
   }
 
   static bool ParseHudButtonName(std::string_view name, HudButtonType& out) {
@@ -1014,12 +1060,14 @@ struct LuaModHost::Impl {
     lua_pop(L, 1);
   }
 
-  static void ReadOptColor(lua_State* L, int idx, const char* key, std::array<float, 4>& out) {
+  static bool ReadOptColor(lua_State* L, int idx, const char* key, std::array<float, 4>& out) {
     lua_getfield(L, idx, key);
+    bool parsed = false;
     if (!lua_isnil(L, -1)) {
-      ParseHudColor(L, -1, out);
+      parsed = ParseHudColor(L, -1, out);
     }
     lua_pop(L, 1);
+    return parsed;
   }
 
   static int LuaHudDrawXboxButton(lua_State* L) {
@@ -1165,6 +1213,116 @@ struct LuaModHost::Impl {
     return 1;
   }
 
+  static int LuaHudDrawRect(lua_State* L) {
+    float nx = 0.0f;
+    float ny = 0.0f;
+    auto* host = BeginHudCommand(L, nx, ny);
+    if (!host) {
+      lua_pushboolean(L, 0);
+      return 1;
+    }
+    const float nw = float(luaL_checknumber(L, 3));
+    const float nh = float(luaL_checknumber(L, 4));
+    if (!std::isfinite(nw) || !std::isfinite(nh) ||
+        nw <= 0.0f || nw > 1.5f || nh <= 0.0f || nh > 1.5f) {
+      lua_pushboolean(L, 0);
+      return 1;
+    }
+    HudCommand cmd;
+    cmd.kind = HudCommandKind::kRect;
+    cmd.align = HudTextAlign::kTopLeft;
+    cmd.nx = nx;
+    cmd.ny = ny;
+    cmd.nw = nw;
+    cmd.nh = nh;
+    cmd.color = {0.0f, 0.0f, 0.0f, 1.0f};
+    cmd.alpha = 0.65f;
+    cmd.border_color = {1.0f, 1.0f, 1.0f, 1.0f};
+    cmd.border_alpha = 0.0f;
+    cmd.thickness = 1.0f;
+    cmd.rounding = 6.0f;
+    if (lua_istable(L, 5)) {
+      ReadOptColor(L, 5, "color", cmd.color);
+      ReadOptFloat(L, 5, "alpha", 0.0f, 1.0f, cmd.alpha);
+      ReadOptColor(L, 5, "border_color", cmd.border_color);
+      ReadOptFloat(L, 5, "border_alpha", 0.0f, 1.0f, cmd.border_alpha);
+      ReadOptFloat(L, 5, "border_thickness", 0.0f, 8.0f, cmd.thickness);
+      ReadOptFloat(L, 5, "rounding", 0.0f, 32.0f, cmd.rounding);
+      lua_getfield(L, 5, "align");
+      if (lua_isstring(L, -1)) {
+        const char* al = lua_tostring(L, -1);
+        if (al) {
+          const std::string_view sv(al);
+          if (sv == "center") cmd.align = HudTextAlign::kCenter;
+          else if (sv == "left") cmd.align = HudTextAlign::kLeft;
+          else if (sv == "right") cmd.align = HudTextAlign::kRight;
+          else cmd.align = HudTextAlign::kTopLeft;
+        }
+      }
+      lua_pop(L, 1);
+    }
+    host->staging_hud_commands.push_back(std::move(cmd));
+    lua_pushboolean(L, 1);
+    return 1;
+  }
+
+  static int LuaHudDrawGirlIcon(lua_State* L) {
+    float nx = 0.0f;
+    float ny = 0.0f;
+    auto* host = BeginHudCommand(L, nx, ny);
+    if (!host) {
+      lua_pushboolean(L, 0);
+      return 1;
+    }
+    int isint = 0;
+    const lua_Integer gid = lua_tointegerx(L, 3, &isint);
+    if (!isint || gid < 0 || gid > 8) {
+      lua_pushboolean(L, 0);
+      return 1;
+    }
+    HudCommand cmd;
+    cmd.kind = HudCommandKind::kGirlIcon;
+    cmd.align = HudTextAlign::kCenter;
+    cmd.girl_id = static_cast<uint8_t>(gid);
+    cmd.expression = 0u;
+    cmd.nx = nx;
+    cmd.ny = ny;
+    cmd.radius = 28.0f;
+    cmd.alpha = 1.0f;
+    cmd.border_color = {1.0f, 1.0f, 1.0f, 1.0f};
+    cmd.border_alpha = 0.0f;
+    cmd.thickness = 1.5f;
+    if (lua_istable(L, 4)) {
+      ReadOptFloat(L, 4, "size", 10.0f, 128.0f, cmd.radius);
+      lua_getfield(L, 4, "expression");
+      const bool expr_ok = ParseGirlExpression(L, -1, cmd.expression);
+      lua_pop(L, 1);
+      if (!expr_ok) {
+        lua_pushboolean(L, 0);
+        return 1;
+      }
+      ReadOptFloat(L, 4, "alpha", 0.0f, 1.0f, cmd.alpha);
+      lua_getfield(L, 4, "align");
+      if (lua_isstring(L, -1)) {
+        const char* al = lua_tostring(L, -1);
+        if (al) {
+          const std::string_view sv(al);
+          if (sv == "left") cmd.align = HudTextAlign::kLeft;
+          else if (sv == "right") cmd.align = HudTextAlign::kRight;
+          else cmd.align = HudTextAlign::kCenter;
+        }
+      }
+      lua_pop(L, 1);
+      const bool has_ring_color = ReadOptColor(L, 4, "ring_color", cmd.border_color);
+      cmd.border_alpha = has_ring_color ? 0.95f : 0.0f;
+      ReadOptFloat(L, 4, "ring_alpha", 0.0f, 1.0f, cmd.border_alpha);
+      ReadOptFloat(L, 4, "ring_thickness", 0.0f, 6.0f, cmd.thickness);
+    }
+    host->staging_hud_commands.push_back(std::move(cmd));
+    lua_pushboolean(L, 1);
+    return 1;
+  }
+
   static int LuaLog(lua_State* L) {
     size_t len = 0;
     const char* msg = luaL_checklstring(L, 1, &len);
@@ -1227,6 +1385,8 @@ struct LuaModHost::Impl {
         {"draw_text", LuaHudDrawText},
         {"draw_circle", LuaHudDrawCircle},
         {"draw_chevron", LuaHudDrawChevron},
+        {"draw_rect", LuaHudDrawRect},
+        {"draw_girl_icon", LuaHudDrawGirlIcon},
         {nullptr, nullptr},
     };
     luaL_newlib(L, kHudFuncs);

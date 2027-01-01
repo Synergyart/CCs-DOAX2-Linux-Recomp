@@ -1,8 +1,18 @@
 #pragma once
 
+#include <filesystem>
+
 #include <rex/ui/imgui_dialog.h>
 
+namespace rex::ui {
+class ImmediateDrawer;
+}
+
 namespace doax2_mods {
+
+void SetHudOverlayResources(rex::ui::ImmediateDrawer* immediate_drawer,
+                            const std::filesystem::path& game_data_root);
+void ClearHudOverlayResources();
 
 class ModControlsDialog final : public rex::ui::ImGuiDialog {
  public:

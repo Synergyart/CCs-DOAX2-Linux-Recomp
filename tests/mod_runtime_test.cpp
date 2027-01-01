@@ -1,3 +1,4 @@
+#include "../src/doax2_girl_icons.h"
 #include "../src/doax2_mod_lua.h"
 #include "../src/doax2_mod_memory_guard.h"
 #include "../src/doax2_mod_runtime.h"
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -599,16 +601,16 @@ void TestLuaHudAndUnload() {
   const std::string cap_script =
       "function on_frame(dt)\n"
       "  local ok_count = 0\n"
-      "  for i = 1, 300 do\n"
+      "  for i = 1, 600 do\n"
       "    if doax2.hud.draw_circle(0.5, 0.5, 4) then ok_count = ok_count + 1 end\n"
       "  end\n"
-      "  assert(ok_count <= 256)\n"
+      "  assert(ok_count <= 512)\n"
       "end\n";
   Check(host.LoadScriptFromStringForTest("cap-mod", "cap.lua", cap_script, {}),
         "hud cap script loaded");
   host.TickFrame(nullptr, dummy_mem.data(), 3u, 1.0f / 60.0f);
   Check(doax2_mods::SnapshotHudCommands().size() == doax2_mods::kMaxHudCommandsPerFrame,
-        "hud draw list strictly capped at 256 commands");
+        "hud draw list strictly capped at 512 commands");
 
   doax2_mods::SetCameraCollisionBypass(false);
   host.Clear(nullptr, dummy_mem.data());
@@ -621,6 +623,194 @@ void TestLuaHudAndUnload() {
 
   doax2_mods::SetCameraCollisionBypass(false);
   doax2_mods::SetHudVisibilityCallback({});
+}
+
+void WriteBe32Buf(uint8_t* dst, uint32_t v) {
+  dst[0] = static_cast<uint8_t>((v >> 24) & 0xFFu);
+  dst[1] = static_cast<uint8_t>((v >> 16) & 0xFFu);
+  dst[2] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+  dst[3] = static_cast<uint8_t>(v & 0xFFu);
+}
+
+void WriteLe32Buf(uint8_t* dst, uint32_t v) {
+  dst[0] = static_cast<uint8_t>(v & 0xFFu);
+  dst[1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+  dst[2] = static_cast<uint8_t>((v >> 16) & 0xFFu);
+  dst[3] = static_cast<uint8_t>((v >> 24) & 0xFFu);
+}
+
+void TestLuaGirlIconsAndRectHud() {
+  doax2_mods::PublishHudCommands({});
+  doax2_mods::LuaModHost host;
+  const std::string script =
+      "function on_frame(dt)\n"
+      "  assert(doax2.hud.draw_girl_icon(0.5, 0.5, -1) == false)\n"
+      "  assert(doax2.hud.draw_girl_icon(0.5, 0.5, 9) == false)\n"
+      "  assert(doax2.hud.draw_girl_icon(0.5, 0.5, 1, { expression = 'angry' }) == false)\n"
+      "  assert(doax2.hud.draw_girl_icon(0.5, 0.5, 1, { expression = 3 }) == false)\n"
+      "  assert(doax2.hud.draw_rect(0.2, 0.3, 0.0, 0.1) == false)\n"
+      "  assert(doax2.hud.draw_rect(0.2, 0.3, 0.1, 2.0) == false)\n"
+      "  assert(doax2.hud.draw_girl_icon(0.25, 0.4, 1, {\n"
+      "    size = 32, expression = 'happy', alpha = 0.8, align = 'left',\n"
+      "    ring_color = 0xFFD54F, ring_thickness = 2.0\n"
+      "  }) == true)\n"
+      "  assert(doax2.hud.draw_girl_icon(0.5, 0.5, 5, { expression = 2 }) == true)\n"
+      "  assert(doax2.hud.draw_rect(0.1, 0.2, 0.3, 0.08, {\n"
+      "    color = 0x102030, alpha = 0.75, border_color = 0xFF8000,\n"
+      "    border_alpha = 0.9, border_thickness = 2.5, rounding = 8.0, align = 'left'\n"
+      "  }) == true)\n"
+      "  assert(doax2.hud.draw_rect(0.6, 0.7, 0.2, 0.05) == true)\n"
+      "end\n";
+
+  Check(host.LoadScriptFromStringForTest("shop-hud", "shop_hud.lua", script, {}),
+        "girl icon + rect script loaded");
+  std::array<uint8_t, 64> dummy_mem{};
+  host.TickFrame(nullptr, dummy_mem.data(), 1u, 1.0f / 60.0f);
+  const auto cmds = doax2_mods::SnapshotHudCommands();
+  Check(cmds.size() == 4u, "expected 4 valid girl icon and rect commands");
+
+  Check(cmds[0].kind == doax2_mods::HudCommandKind::kGirlIcon &&
+            cmds[0].girl_id == 1u && cmds[0].expression == 1u &&
+            cmds[0].align == doax2_mods::HudTextAlign::kLeft &&
+            std::abs(cmds[0].radius - 32.0f) < 1e-3f &&
+            std::abs(cmds[0].alpha - 0.8f) < 1e-3f &&
+            std::abs(cmds[0].border_alpha - 0.95f) < 1e-3f &&
+            std::abs(cmds[0].thickness - 2.0f) < 1e-3f &&
+            std::abs(cmds[0].border_color[0] - 1.0f) < 0.01f &&
+            std::abs(cmds[0].border_color[1] - (213.0f / 255.0f)) < 0.01f &&
+            std::abs(cmds[0].border_color[2] - (79.0f / 255.0f)) < 0.01f,
+        "draw_girl_icon options and ring defaults parsed accurately");
+
+  Check(cmds[1].kind == doax2_mods::HudCommandKind::kGirlIcon &&
+            cmds[1].girl_id == 5u && cmds[1].expression == 2u &&
+            cmds[1].align == doax2_mods::HudTextAlign::kCenter &&
+            std::abs(cmds[1].radius - 28.0f) < 1e-3f &&
+            std::abs(cmds[1].border_alpha - 0.0f) < 1e-3f,
+        "draw_girl_icon default size/align/ring_alpha match contract");
+
+  Check(cmds[2].kind == doax2_mods::HudCommandKind::kRect &&
+            cmds[2].align == doax2_mods::HudTextAlign::kLeft &&
+            std::abs(cmds[2].nw - 0.3f) < 1e-3f &&
+            std::abs(cmds[2].nh - 0.08f) < 1e-3f &&
+            std::abs(cmds[2].alpha - 0.75f) < 1e-3f &&
+            std::abs(cmds[2].border_alpha - 0.9f) < 1e-3f &&
+            std::abs(cmds[2].thickness - 2.5f) < 1e-3f &&
+            std::abs(cmds[2].rounding - 8.0f) < 1e-3f &&
+            std::abs(cmds[2].color[0] - (16.0f / 255.0f)) < 0.01f &&
+            std::abs(cmds[2].color[1] - (32.0f / 255.0f)) < 0.01f &&
+            std::abs(cmds[2].color[2] - (48.0f / 255.0f)) < 0.01f,
+        "draw_rect options parsed accurately");
+
+  Check(cmds[3].kind == doax2_mods::HudCommandKind::kRect &&
+            cmds[3].align == doax2_mods::HudTextAlign::kTopLeft &&
+            std::abs(cmds[3].alpha - 0.65f) < 1e-3f &&
+            std::abs(cmds[3].border_alpha - 0.0f) < 1e-3f &&
+            std::abs(cmds[3].rounding - 6.0f) < 1e-3f,
+        "draw_rect defaults match contract");
+
+  host.Clear(nullptr, dummy_mem.data());
+}
+
+void TestGirlIconXpr2Decoder(const std::filesystem::path& tmp_root) {
+  Check(doax2_mods::GetGirlFaceSprFid(0, 0) == 237u, "Tina neutral fid");
+  Check(doax2_mods::GetGirlFaceSprFid(1, 1) == 226u, "Kasumi happy fid");
+  Check(doax2_mods::GetGirlFaceSprFid(8, 2) == 269u, "Kokoro unhappy fid");
+  Check(doax2_mods::GetGirlFaceSprFid(9, 0) == 0xFFFFFFFFu, "invalid girl id rejected");
+  Check(doax2_mods::GetGirlFaceSprFid(0, 3) == 0xFFFFFFFFu, "invalid expression rejected");
+
+  std::vector<uint8_t> seen(256u * 256u, 0u);
+  for (uint32_t y = 0; y < 256u; ++y) {
+    for (uint32_t x = 0; x < 256u; ++x) {
+      const uint32_t off = doax2_mods::GetTiledOffset2D_256x32bpp(x, y);
+      Check((off & 3u) == 0u && off < 256u * 256u * 4u, "tiled offset in range and aligned");
+      const uint32_t idx = off >> 2;
+      Check(seen[idx] == 0u, "tiled offset mapping is bijective");
+      seen[idx] = 1u;
+    }
+  }
+
+  std::vector<uint8_t> xpr(0x41000u, 0u);
+  std::memcpy(xpr.data(), "XPR2", 4);
+  WriteBe32Buf(xpr.data() + 0x04u, 0x0FF4u);
+  WriteBe32Buf(xpr.data() + 0x08u, 0x040000u);
+  WriteBe32Buf(xpr.data() + 0x0Cu, 1u);
+  WriteBe32Buf(xpr.data() + 0x10u, 0x54583244u);
+  WriteBe32Buf(xpr.data() + 0x14u, 0x14u);
+  WriteBe32Buf(xpr.data() + 0x18u, 0x34u);
+  WriteBe32Buf(xpr.data() + 0x3Cu, 0x82000002u);
+  WriteBe32Buf(xpr.data() + 0x40u, 0x00000086u);
+  WriteBe32Buf(xpr.data() + 0x44u, 0x001FE0FFu);
+
+  uint8_t* payload = xpr.data() + 0x1000u;
+  for (uint32_t y = 0; y < 256u; ++y) {
+    for (uint32_t x = 0; x < 256u; ++x) {
+      const uint32_t off = doax2_mods::GetTiledOffset2D_256x32bpp(x, y);
+      if (x >= 100u && x < 160u && y >= 80u && y < 180u) {
+        payload[off + 0u] = 200u;
+        payload[off + 1u] = 40u;
+        payload[off + 2u] = 120u;
+        payload[off + 3u] = 220u;
+      } else {
+        payload[off + 0u] = 0u;
+        payload[off + 1u] = 255u;
+        payload[off + 2u] = 255u;
+        payload[off + 3u] = 255u;
+      }
+    }
+  }
+
+  doax2_mods::DecodedGirlIcon icon;
+  Check(doax2_mods::DecodeGirlFaceXpr2(xpr.data(), xpr.size(), icon), "valid XPR2 decoded");
+  Check(icon.width == doax2_mods::kGirlIconOutW && icon.height == doax2_mods::kGirlIconOutH,
+        "decoded icon dimensions 84x100");
+  Check(icon.rgba.size() == size_t(icon.width) * size_t(icon.height) * 4u,
+        "decoded rgba buffer size exact");
+
+  for (uint32_t x = 0; x < icon.width; ++x) {
+    const size_t top = size_t(x) * 4u;
+    const size_t bot = (size_t(icon.height - 1u) * size_t(icon.width) + size_t(x)) * 4u;
+    Check(icon.rgba[top + 0u] == 0u && icon.rgba[top + 3u] == 0u,
+          "top border transparent black with zero white halo");
+    Check(icon.rgba[bot + 0u] == 0u && icon.rgba[bot + 3u] == 0u,
+          "bottom border transparent black with zero white halo");
+  }
+  const size_t mid = (50u * size_t(icon.width) + 42u) * 4u;
+  Check(icon.rgba[mid + 0u] == 40u && icon.rgba[mid + 1u] == 120u &&
+            icon.rgba[mid + 2u] == 220u && icon.rgba[mid + 3u] == 200u,
+        "ARGB -> RGBA swizzle and downsample color accuracy verified");
+
+  const size_t empty_in = (5u * size_t(icon.width) + 5u) * 4u;
+  Check(icon.rgba[empty_in + 0u] == 0u && icon.rgba[empty_in + 1u] == 0u &&
+            icon.rgba[empty_in + 2u] == 0u && icon.rgba[empty_in + 3u] == 0u,
+        "transparent white background zeroed to transparent black");
+
+  std::vector<uint8_t> bad_xpr = xpr;
+  bad_xpr[0] = 'X' + 1;
+  Check(!doax2_mods::DecodeGirlFaceXpr2(bad_xpr.data(), bad_xpr.size(), icon),
+        "bad XPR2 magic rejected");
+
+  const uint32_t afs_count = 270u;
+  const uint32_t entry_off = 0x1000u;
+  std::vector<uint8_t> fake_afs(entry_off + xpr.size(), 0u);
+  std::memcpy(fake_afs.data(), "AFS\0", 4);
+  WriteLe32Buf(fake_afs.data() + 4u, afs_count);
+  const uint32_t kasumi_happy_fid = doax2_mods::GetGirlFaceSprFid(1u, 1u);
+  WriteLe32Buf(fake_afs.data() + 8u + kasumi_happy_fid * 8u, entry_off);
+  WriteLe32Buf(fake_afs.data() + 8u + kasumi_happy_fid * 8u + 4u, uint32_t(xpr.size()));
+  std::memcpy(fake_afs.data() + entry_off, xpr.data(), xpr.size());
+
+  const auto afs_path = tmp_root / "SPR.AFS";
+  {
+    std::ofstream out(afs_path, std::ios::binary | std::ios::trunc);
+    Check(static_cast<bool>(out), "write fake spr.afs");
+    out.write(reinterpret_cast<const char*>(fake_afs.data()), std::streamsize(fake_afs.size()));
+  }
+  Check(doax2_mods::FindSprAfsPath(tmp_root) == afs_path, "case-insensitive spr.afs discovery");
+  doax2_mods::DecodedGirlIcon afs_icon;
+  Check(doax2_mods::LoadGirlFaceIconFromSprAfs(afs_path, 1u, 1u, afs_icon),
+        "load girl icon from AFS TOC");
+  Check(afs_icon.rgba[mid + 0u] == 40u && afs_icon.rgba[mid + 3u] == 200u,
+        "AFS loaded icon matches decoded pixels");
 }
 
 }
@@ -641,6 +831,8 @@ int main() {
   TestCameraEulerYawAndRestore();
   TestCameraProjectionAndViewport();
   TestLuaHudAndUnload();
+  TestLuaGirlIconsAndRectHud();
+  TestGirlIconXpr2Decoder(tmp_root);
 
   std::filesystem::remove_all(tmp_root, ec);
   std::cout << "mod_runtime_test passed\n";

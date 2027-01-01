@@ -58,6 +58,7 @@ if(DOAX2_HAS_GENERATED)
         src/doax2_d3d_trace.cpp
         src/doax2_fmv_skip.cpp
         src/doax2_gimbal_fix.cpp
+        src/doax2_girl_icons.cpp
         src/doax2_hires_photos.cpp
         src/doax2_mod_lua.cpp
         src/doax2_mod_overlay.cpp
@@ -208,6 +209,7 @@ list(APPEND DOAX2_TEST_TARGETS doax2_virtual_afs_test)
 
 add_executable(doax2_mod_runtime_test EXCLUDE_FROM_ALL
     tests/mod_runtime_test.cpp
+    src/doax2_girl_icons.cpp
     src/doax2_mod_runtime.cpp
     src/doax2_mod_lua.cpp
 )
