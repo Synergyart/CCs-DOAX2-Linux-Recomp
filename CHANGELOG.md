@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.1.3
+
+### Xbox 360 Era Launcher Redesign
+
+- **Frutiger Aero Glass UI Redesign (`src/launcher/draw.{h,cpp}`, `src/launcher/pages.{h,cpp}`, `src/launcher/main.cpp`, `src/launcher/save_editor_ui.{h,cpp}`, `src/launcher/mod_manager_ui.{h,cpp}`, `src/launcher/mod_tools_ui.{h,cpp}`)**:
+  - Redesigned `CCs-DOAX2-Linux-Recomp-Launcher` in a distinct Xbox 360 era / DOAX2 Frutiger Aero glass style with a weathered driftwood `[CC's] DOAX2 LINUX RECOMP` plaque, frosty silver and expanding sky-blue glass capsules, emerald `PLAY DOAX2` / `LAUNCH DOAX2` call-to-action buttons, smoky translucent slate cards, ink-centered Xbox 360 glyphs, and Cairo vector chevrons across the main screen, sub-pages, Save Editor, and Mod Manager.
+  - Replaced the desktop window icon with a square glossy Aqua glass orb icon (`resources/launcher/icon.png`).
+- **Live Vacation Save Integration & Dynamic Per-Girl Backgrounds (`src/doax2_girl_icons.{h,cpp}`, `src/launcher/main.cpp`, `src/launcher/pages.cpp`, `scripts/embed-launcher-assets.py`)**:
+  - Linked `src/doax2_girl_icons.cpp` into `doax2_launcher_core` so the launcher reads the active `ups.dat` vacation save read-only and renders real decoded `spr.afs` character oval portrait medallions for the active girl and partner (clicking opens Save Editor).
+  - Embedded all 9 dynamic per-girl backgrounds (`resources/launcher/backgrounds/*.jpg`) with lazy single-surface decoding matching the active vacation character (Hitomi fallback when no vacation is active) plus optional on-disk overrides under `resources/launcher/backgrounds/`.
+  - Added automatic Morning, Evening, and Night DOAX2 beach preview switching (`resources/launcher/preview_morning.jpg`, `preview_evening.jpg`, `preview_night.jpg`) inside the right-hand preview and telemetry card alongside `30 FPS` / `60 FPS` controls.
+- **Full Gamepad, Keyboard & Mouse Navigation (`src/launcher/input_controller.{h,cpp}`, `src/launcher/main.cpp`, `src/launcher/pages.cpp`)**:
+  - Added full keyboard, mouse, and SDL3 gamepad (`SDL_INIT_GAMEPAD`) menu navigation with demand-driven 60 Hz animations (`0%` idle CPU) and a contextual bottom Xbox 360 controller legend bar across launcher screens.
+  - Set `SDL_HINT_NO_SIGNAL_HANDLERS` before SDL3 gamepad initialization so `SIGTERM` shuts the launcher down cleanly.
+
+### Lua Mod HUD Extensions
+
+- **Girl Portrait & Rectangle Overlay APIs (`src/doax2_girl_icons.{h,cpp}`, `src/doax2_mod_lua.cpp`, `src/doax2_mod_overlay.{h,cpp}`, `src/doax2_mod_runtime.h`, `tests/mod_runtime_test.cpp`)**:
+  - Added `doax2.hud.draw_girl_icon` (decoding `spr.afs` `chrface` XPR2 oval head portraits lazily into a persistent Vulkan UI texture cache with neutral, happy, and unhappy expressions) and `doax2.hud.draw_rect`, raised the per-frame HUD command cap to 512, and aligned 2D HUD letterboxing with the active guest display aspect ratio.
+
 ## 1.1.0
 
 ### Mod Manager & Official Example Mods

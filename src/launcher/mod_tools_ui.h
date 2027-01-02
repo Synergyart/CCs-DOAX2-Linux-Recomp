@@ -15,13 +15,18 @@
 
 namespace doax2_launcher {
 
+void DrawModCompactArrowPill(DrawContext& ctx, const RectF& r, bool up, bool active,
+                             std::function<void()> action);
+
 class ModToolsModal {
  public:
   enum class Tab { kCreatorTools, kArchiveBrowser };
 
   bool IsOpen() const { return open_; }
+  bool IsTextEditing() const { return open_ && (search_focused_ || template_name_focused_); }
   void Open(Tab initial_tab, const std::filesystem::path& root,
             const std::filesystem::path& selected_mod_dir);
+  void CycleTab(int delta);
   void Close() {
     open_ = false;
     search_focused_ = false;
@@ -50,6 +55,7 @@ class ModToolsModal {
 
   bool open_ = false;
   Tab tab_ = Tab::kCreatorTools;
+  std::filesystem::path root_;
   doax2::AfsCatalog catalog_;
   bool catalog_loaded_ = false;
   int partition_filter_ = -1;

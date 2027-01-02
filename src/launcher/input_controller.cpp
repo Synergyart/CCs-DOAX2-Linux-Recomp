@@ -2,6 +2,8 @@
 
 #include <gdk/gdkkeysyms.h>
 
+#include <chrono>
+#include <cstdlib>
 #include <utility>
 #include <vector>
 
@@ -132,6 +134,16 @@ void InputController::SetControllerTab(bool controller_tab) {
   note_.clear();
 }
 
+void InputController::CycleTab() { SetControllerTab(!controller_tab_); }
+
+void InputController::WarmUp() { RefreshGamepads(); }
+
+void InputController::ResetNavState() {
+  nav_sync_needed_ = true;
+  nav_held_dir_ = NavEvent::kNone;
+  nav_repeat_armed_ = false;
+}
+
 void InputController::BeginCapture(std::size_t action, int slot, bool pad, Settings& settings,
                                    std::function<void()> on_changed,
                                    std::function<void()> on_redraw) {
@@ -160,6 +172,7 @@ void InputController::CancelCapture() {
   }
   capture_action_ = -1;
   capture_settings_ = nullptr;
+  ResetNavState();
 }
 
 bool InputController::HandleKey(guint keyval, Settings& settings, bool& settings_changed) {
@@ -232,9 +245,10 @@ gboolean InputController::OnCaptureTick(gpointer user_data) {
   return G_SOURCE_CONTINUE;
 }
 
-std::uint32_t InputController::PollHeldInputs(bool* connected) {
+void InputController::RefreshGamepads() {
   if (!sdl_started_) {
     sdl_started_ = true;
+    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
     SDL_Init(SDL_INIT_GAMEPAD);
   }
   SDL_PumpEvents();
@@ -257,6 +271,34 @@ std::uint32_t InputController::PollHeldInputs(bool* connected) {
     SDL_free(ids);
   }
 
+  family_ = PadFamily::kNone;
+  if (!open_pads_.empty()) {
+    switch (SDL_GetGamepadType(open_pads_.begin()->second)) {
+      case SDL_GAMEPAD_TYPE_XBOX360:
+      case SDL_GAMEPAD_TYPE_XBOXONE:
+        family_ = PadFamily::kXbox;
+        break;
+      case SDL_GAMEPAD_TYPE_PS3:
+      case SDL_GAMEPAD_TYPE_PS4:
+      case SDL_GAMEPAD_TYPE_PS5:
+        family_ = PadFamily::kPlayStation;
+        break;
+      case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+      case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+      case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+      case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+        family_ = PadFamily::kNintendo;
+        break;
+      default:
+        family_ = PadFamily::kOther;
+        break;
+    }
+  }
+}
+
+std::uint32_t InputController::PollHeldInputs(bool* connected) {
+  RefreshGamepads();
+
   static constexpr SDL_GamepadButton kButtons[] = {
       SDL_GAMEPAD_BUTTON_SOUTH,          SDL_GAMEPAD_BUTTON_EAST,
       SDL_GAMEPAD_BUTTON_WEST,           SDL_GAMEPAD_BUTTON_NORTH,
@@ -274,31 +316,8 @@ std::uint32_t InputController::PollHeldInputs(bool* connected) {
   static_assert(std::size(kButtons) == kKeyActionCount);
 
   std::uint32_t held = 0;
-  family_ = PadFamily::kNone;
   for (const auto& [id, pad] : open_pads_) {
     (void)id;
-    if (family_ == PadFamily::kNone) {
-      switch (SDL_GetGamepadType(pad)) {
-        case SDL_GAMEPAD_TYPE_XBOX360:
-        case SDL_GAMEPAD_TYPE_XBOXONE:
-          family_ = PadFamily::kXbox;
-          break;
-        case SDL_GAMEPAD_TYPE_PS3:
-        case SDL_GAMEPAD_TYPE_PS4:
-        case SDL_GAMEPAD_TYPE_PS5:
-          family_ = PadFamily::kPlayStation;
-          break;
-        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
-        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
-        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
-        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
-          family_ = PadFamily::kNintendo;
-          break;
-        default:
-          family_ = PadFamily::kOther;
-          break;
-      }
-    }
     for (std::size_t i = 0; i < kKeyActionCount; ++i) {
       if (kButtons[i] != SDL_GAMEPAD_BUTTON_INVALID && SDL_GetGamepadButton(pad, kButtons[i])) {
         held |= 1u << i;
@@ -319,6 +338,108 @@ std::uint32_t InputController::PollHeldInputs(bool* connected) {
   return held;
 }
 
+NavEvent InputController::PollNavAction() {
+  if (IsCapturing()) {
+    ResetNavState();
+    return NavEvent::kNone;
+  }
+  RefreshGamepads();
+  if (open_pads_.empty()) {
+    nav_prev_buttons_ = 0;
+    nav_held_dir_ = NavEvent::kNone;
+    nav_repeat_armed_ = false;
+    nav_sync_needed_ = false;
+    return NavEvent::kNone;
+  }
+
+  constexpr int kDeadzone = 18000;
+  constexpr std::int64_t kRepeatDelayMs = 320;
+  constexpr std::int64_t kRepeatIntervalMs = 110;
+
+  std::uint32_t buttons = 0;
+  NavEvent dir = NavEvent::kNone;
+  for (const auto& [id, pad] : open_pads_) {
+    (void)id;
+    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH)) buttons |= 1u << 0;
+    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_EAST)) buttons |= 1u << 1;
+    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_WEST)) buttons |= 1u << 2;
+    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_NORTH)) buttons |= 1u << 3;
+    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) buttons |= 1u << 4;
+    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) buttons |= 1u << 5;
+    if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_START)) buttons |= 1u << 6;
+
+    if (dir == NavEvent::kNone) {
+      if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_UP)) {
+        dir = NavEvent::kUp;
+      } else if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) {
+        dir = NavEvent::kDown;
+      } else if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) {
+        dir = NavEvent::kLeft;
+      } else if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) {
+        dir = NavEvent::kRight;
+      } else {
+        const int lx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+        const int ly = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+        const int ax = std::abs(lx);
+        const int ay = std::abs(ly);
+        if (ay > kDeadzone && ay >= ax) {
+          dir = ly < 0 ? NavEvent::kUp : NavEvent::kDown;
+        } else if (ax > kDeadzone) {
+          dir = lx < 0 ? NavEvent::kLeft : NavEvent::kRight;
+        }
+      }
+    }
+  }
+
+  const std::int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                  std::chrono::steady_clock::now().time_since_epoch())
+                                  .count();
+
+  if (nav_sync_needed_) {
+    nav_prev_buttons_ = buttons;
+    nav_held_dir_ = dir;
+    nav_last_dir_ms_ = now_ms;
+    nav_repeat_armed_ = false;
+    nav_sync_needed_ = false;
+    return NavEvent::kNone;
+  }
+
+  const std::uint32_t newly_pressed = buttons & ~nav_prev_buttons_;
+  nav_prev_buttons_ = buttons;
+  if (newly_pressed) {
+    if (dir == NavEvent::kNone) {
+      nav_held_dir_ = NavEvent::kNone;
+      nav_repeat_armed_ = false;
+    }
+    if (newly_pressed & (1u << 0)) return NavEvent::kConfirm;
+    if (newly_pressed & (1u << 1)) return NavEvent::kBack;
+    if (newly_pressed & (1u << 2)) return NavEvent::kActionX;
+    if (newly_pressed & (1u << 3)) return NavEvent::kActionY;
+    if (newly_pressed & (1u << 4)) return NavEvent::kPrevTab;
+    if (newly_pressed & (1u << 5)) return NavEvent::kNextTab;
+    if (newly_pressed & (1u << 6)) return NavEvent::kStart;
+  }
+
+  if (dir == NavEvent::kNone) {
+    nav_held_dir_ = NavEvent::kNone;
+    nav_repeat_armed_ = false;
+    return NavEvent::kNone;
+  }
+  if (dir != nav_held_dir_) {
+    nav_held_dir_ = dir;
+    nav_last_dir_ms_ = now_ms;
+    nav_repeat_armed_ = false;
+    return dir;
+  }
+  const std::int64_t threshold = nav_repeat_armed_ ? kRepeatIntervalMs : kRepeatDelayMs;
+  if (now_ms - nav_last_dir_ms_ >= threshold) {
+    nav_last_dir_ms_ = now_ms;
+    nav_repeat_armed_ = true;
+    return dir;
+  }
+  return NavEvent::kNone;
+}
+
 void InputController::Shutdown() {
   CancelCapture();
   for (auto& [id, pad] : open_pads_) {
@@ -326,6 +447,7 @@ void InputController::Shutdown() {
     SDL_CloseGamepad(pad);
   }
   open_pads_.clear();
+  nav_prev_buttons_ = 0;
   if (sdl_started_) {
     SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     SDL_Quit();

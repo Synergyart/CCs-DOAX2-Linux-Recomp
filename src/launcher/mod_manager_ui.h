@@ -26,8 +26,13 @@ class ModManagerUi {
   ModManagerUi& operator=(const ModManagerUi&) = delete;
 
   void RefreshSummary(const std::filesystem::path& root, const Settings& settings);
-  std::string MainButtonLabel(const Settings& settings) const;
+  std::size_t ActiveCount() const { return enabled_count_; }
   void Open(const std::filesystem::path& root, const Settings& settings);
+  void CycleFilter(int delta);
+  void TriggerRescan(const std::filesystem::path& root, const Settings& settings);
+  void OpenCreatorTools(const std::filesystem::path& root);
+  bool IsModalOpen() const { return options_open_ || tools_modal_.IsOpen(); }
+  bool IsTextEditing() const { return search_focused_ || tools_modal_.IsTextEditing(); }
   bool PrepareLaunchManifest(const std::filesystem::path& root, const Settings& settings,
                              std::filesystem::path& out_manifest, std::string& error);
 
@@ -35,14 +40,22 @@ class ModManagerUi {
   bool HandleClickBeforeHit(int hit_id);
   bool HandleKey(guint keyval, const char* utf8_text, GtkWindow* parent, bool& leave_page);
   void Paint(DrawContext& ctx, const std::filesystem::path& root, Settings& settings,
-             const LoadedImage& logo, GtkWindow* parent, bool game_running,
+             GtkWindow* parent, bool game_running,
              const std::function<void()>& persist_settings,
              const std::function<void()>& on_leave);
 
  private:
-  enum class CategoryFilter : int { kAll = 0, kEnabled = 1, kTextures = 2, kAfs = 3, kLogic = 4, kShaders = 5 };
+  enum class CategoryFilter : int {
+    kAll = 0,
+    kEnabled = 1,
+    kTextures = 2,
+    kAfs = 3,
+    kLogic = 4,
+    kShaders = 5
+  };
 
   static bool MatchesCategory(const doax2_mods::ModEntry& mod, CategoryFilter filter);
+  std::filesystem::path SelectedModDir() const;
   void Rescan(const std::filesystem::path& root, const Settings& settings,
               const std::string& select_id = {});
   void RebuildFilteredIndices();

@@ -1,6 +1,6 @@
 # mods/
 
-Drop each Dead or Alive Xtreme 2 mod into its own subfolder here (`mods/<mod-name>/`) with a `mod.toml` manifest inside it, then enable and order your mods from the **MODS** menu in `CCs-DOAX2-Linux-Recomp-Launcher`.
+Drop each Dead or Alive Xtreme 2 mod into its own subfolder here (`mods/<mod-name>/`) with a `mod.toml` manifest inside it, then enable and order your mods from the **MOD MANAGER** menu in `CCs-DOAX2-Linux-Recomp-Launcher`.
 
 Core game files in `game/` and the recompiled runtime are never modified on disk: turning a mod off (or enabling **SAFE MODE**) restores vanilla behavior immediately.
 

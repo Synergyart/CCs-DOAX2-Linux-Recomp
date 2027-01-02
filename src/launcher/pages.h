@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -20,23 +22,35 @@ struct InfoPopup {
   std::string text;
 };
 
+struct VacationPreview {
+  bool active = false;
+  int day = 0;
+  int time_of_day = 0;
+  int player_girl = 5;
+  int partner_girl = 1;
+  std::uint32_t money = 0;
+};
+
 struct PageEnv {
   const std::filesystem::path& root;
   Settings& settings;
   const std::vector<std::pair<int, int>>& modes;
   const std::vector<VulkanGpuInfo>& gpus;
-  const LoadedImage& logo;
+  const LoadedImage& preview_morning;
+  const LoadedImage& preview_evening;
+  const LoadedImage& preview_night;
   const LoadedImage& controller;
   const LoadedImage& example_supersample;
   const LoadedImage& example_fxaa;
+  const VacationPreview& vacation;
   const std::string& status;
   bool status_error = false;
+  std::size_t active_mod_count = 0;
   InputController& input;
   std::function<void(Page)> navigate;
   std::function<void()> launch_game;
   std::function<void()> open_save_editor;
   std::function<void()> open_mods;
-  std::string mods_button_label;
   std::function<void()> persist_settings;
   std::function<void()> queue_redraw;
 };

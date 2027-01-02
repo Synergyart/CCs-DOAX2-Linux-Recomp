@@ -8,8 +8,8 @@ description: "Verify CC's DOAX2 Linux Recomp (Linux x86_64 Vulkan game runtime o
 Use this skill to verify DOAX2 Recomp the way a real Linux player runs it. The repository ships two desktop surfaces plus a host test suite:
 
 - **Primary surface:** `out/game/doax2` (native Linux Vulkan 1.3 + SDL3 game runtime).
-- **Secondary surface:** `./CCs-DOAX2-Linux-Recomp-Launcher` (native GTK 3 + Cairo + SDL3 launcher and `ups.dat` Save Editor).
-- **Host unit tests:** `ctest --test-dir out/game --output-on-failure` (9 CTests covering native60 phase, render planning, title playlist, occlusion query ring, core logic, and `doax2_launcher_core`).
+- **Secondary surface:** `./CCs-DOAX2-Linux-Recomp-Launcher` (native GTK 3 + Cairo + SDL3 launcher, Mod Manager, and `ups.dat` Save Editor).
+- **Host unit tests:** `ctest --test-dir out/game --output-on-failure` (13 CTests covering native60 phase, render planning, title playlist, occlusion query ring, core logic, `doax2_launcher_core`, and Mod Manager runtime/VFS/renderer tests).
 
 Always run from the repository root. Read [features/README.md](features/README.md) before driving a feature, then follow the matching feature recipe under `features/`.
 
@@ -67,7 +67,7 @@ Run the read-only health check before starting a run, or pass `--run-id "$RUN_ID
 - Extracted retail disc `default.xex` exists in `game/` or `extracted game files here/` and matches SHA-256 `c4a14853e1f7af951be34f380604113703638780b36d5e74e674fe7431992870`.
 - Active desktop display session (`DISPLAY` or `WAYLAND_DISPLAY`) and required tools (`python3`, `ffmpeg`, `xdotool`, `import`, `ctest`) are present.
 - Available Vulkan physical devices (`vulkaninfo --summary`).
-- When `--with-tests` is passed: runs all 9 host CTests (`ctest --test-dir out/game --output-on-failure`).
+- When `--with-tests` is passed: runs all 13 host CTests (`ctest --test-dir out/game --output-on-failure`).
 - When `--run-id` is provided: every tracked PID in `/tmp/doax2-verify-state-<RUN_ID>/pids` is still alive, and recent Vulkan/swapchain/screen/FPS/error lines from `out/verify-evidence/<RUN_ID>/doax2.log`.
 
 Stop and fix any `DOCTOR_STATUS: FAIL` before driving features.
@@ -129,7 +129,7 @@ Cleanup rules:
 
 All helper scripts live in `.agents/skills/verify-doax2/scripts/` and are executable:
 
-- `.agents/skills/verify-doax2/scripts/doctor.sh [--run-id <id>] [--with-tests]` checks binaries, `ldd`, game `default.xex` SHA-256, display session, Vulkan devices, tools, optional 9/9 CTest run, and optional live run health.
+- `.agents/skills/verify-doax2/scripts/doctor.sh [--run-id <id>] [--with-tests]` checks binaries, `ldd`, game `default.xex` SHA-256, display session, Vulkan devices, tools, optional 13/13 CTest run, and optional live run health.
 - `.agents/skills/verify-doax2/scripts/run-game.sh [--run-id <id>] [--gpu <sel>] [--scale <1-4>] [--width <w>] [--height <h>] [--fullscreen <true|false>] [--fps <30|60>] [--hires-photos <true|false>] [--seed-userdata <empty|path>] [--prepare-minigame <preset>] [--locale <loc>] [--timeout <sec>]` launches an isolated `out/game/doax2` instance and waits for Vulkan + engine readiness. When `--prepare-minigame <preset>` is passed, it requires `--seed-userdata <path>` with a valid `ups.dat` and prepares only the disposable `/tmp/doax2-verify-state-<id>/userdata` copy.
 - `.agents/skills/verify-doax2/scripts/prepare-save-minigame.py <ups_dat_path> <preset> [--allow-in-place]` prepares a scratch `ups.dat` save atomically for `tug_of_war`, `butt_battle`, `pool_hopping`, `water_slide`, `beach_flags`, `volleyball`, `jet_ski`, `casino`, or `unlock_tickets`, refusing live `userdata/` paths unless `--allow-in-place` is given.
 - `.agents/skills/verify-doax2/scripts/drive-game.sh --run-id <id> <tap|stick|capture|wait-screen|resize|minimize|restore|telemetry> [args...]` drives pad input, screen waits, PNG frontbuffer capture, X11 window resizing/minimize/restore, and log telemetry extraction.

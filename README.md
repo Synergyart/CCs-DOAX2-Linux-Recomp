@@ -13,16 +13,16 @@ speed.
 > **This repository and its releases do not contain the game.** No game code,
 > data, audio or video is included. You need your own copy of Dead or Alive
 > Xtreme 2 for the Xbox 360. Please do not share or link to game files in
-> issues or pull requests. The launcher uses a fan-made project logo; its
-> background shows a Dead or Alive character, who belongs to Koei Tecmo and
-> is not covered by this project's license. The logo at the top of this page
-> is the game's logo; it also belongs to Koei Tecmo and is not covered by this
-> project's license.
+> issues or pull requests. The launcher embeds Dead or Alive character
+> backgrounds and beach previews, whose characters and artwork belong to Koei
+> Tecmo and are not covered by this project's license. The logo at the top of
+> this page is the game's logo; it also belongs to Koei Tecmo and is not
+> covered by this project's license.
 >
 > Not affiliated with or endorsed by Koei Tecmo, Team NINJA or Microsoft.
 > All trademarks belong to their respective owners.
 
-Current version: **1.1.0** (see [CHANGELOG.md](CHANGELOG.md)).
+Current version: **1.1.3** (see [CHANGELOG.md](CHANGELOG.md)).
 
 ## Supported game version
 
@@ -74,22 +74,26 @@ ctest --test-dir out/game --output-on-failure
    `default.xex` sits directly inside it. `scripts/extract-iso.py` extracts the
    game partition directly from XISO, XGD2, or XGD3 `.iso` images without
    modifying the source image.
-2. Run `./CCs-DOAX2-Linux-Recomp-Launcher`, choose 30 or 60 FPS, and press
-   **PLAY**. The main screen provides six configuration screens:
-   - **MODS**: Enable, disable, and reorder mods in `mods/`, switch profiles,
-     toggle Safe Mode or the Texture Dumper, configure per-mod options, inspect
-     conflicts, browse/extract vanilla archive entries, and scaffold starter
-     mod templates (see [Mod manager](#mod-manager)).
+2. Run `./CCs-DOAX2-Linux-Recomp-Launcher` (navigable by mouse, keyboard, or
+   SDL3 gamepad), choose **30 FPS** or **60 FPS**, and press **PLAY DOAX2**
+   (or **LAUNCH DOAX2**). The main screen reads your active vacation save
+   read-only to display `spr.afs` character portraits, dynamic per-girl
+   backgrounds, and Morning/Evening/Night beach previews, and provides six
+   configuration screens:
+   - **GRAPHICS SETTINGS**: Resolution, fullscreen, resolution scale, renderer,
+     GPU selector, MSAA mode, character shadows, FXAA, texture filtering, and
+     Guest V-Sync.
    - **SETTINGS**: Continuous Music Playback, Winnings Multiplier, FPS overlay,
      diagnostic logging, and the logs folder.
    - **PHOTO SETTINGS**: Save Photos to PC (full-resolution PNGs in `photos/`),
      Photo FXAA, and 1.5x Supersampled Photos.
-   - **GRAPHICS SETTINGS**: Resolution, fullscreen, resolution scale, renderer,
-     GPU selector, MSAA mode, character shadows, FXAA, texture filtering, and
-     Guest V-Sync.
-   - **INPUT**: Keyboard bindings (two keys per controller input) and player 1
-     SDL3 controller remapping.
+   - **INPUT CONTROLS**: Keyboard bindings (two keys per controller input) and
+     player 1 SDL3 controller remapping.
    - **SAVE EDITOR**: Built-in editor for `ups.dat` (see [Save editor](#save-editor)).
+   - **MOD MANAGER**: Enable, disable, and reorder mods in `mods/`, switch
+     profiles, toggle Safe Mode or the Texture Dumper, configure per-mod
+     options, inspect conflicts, browse/extract vanilla archive entries, and
+     scaffold starter mod templates (see [Mod manager](#mod-manager)).
 
 Saves are written to `userdata/` next to the launcher. Every time the launcher
 opens, it backs up `userdata/` to `save-backup/`, replacing the previous backup.
@@ -108,7 +112,7 @@ classic 2012 DOAX2 save editor format) is documented in
 
 ### Mod manager
 
-Open **MODS** from the launcher's main screen to manage non-destructive mods
+Open **MOD MANAGER** from the launcher's main screen to manage non-destructive mods
 stored in `mods/` next to the launcher. Drop each mod into its own subfolder
 (`mods/<mod-name>/mod.toml`), toggle mods on or off, set `#1` top-wins load
 order, switch saved profiles, browse/extract vanilla AFS entries, generate
@@ -163,7 +167,7 @@ The keyboard also works alongside a connected controller:
 | Right stick (click) | I J K L (H) |
 | D-pad | Arrow keys |
 
-Customize bindings and reset to defaults on the launcher's **INPUT** page.
+Customize bindings and reset to defaults on the launcher's **INPUT CONTROLS** page.
 When mods are enabled, press `F8` in-game to open the **Mod Controls** overlay.
 
 ## Network access
@@ -216,10 +220,10 @@ guest sockets locally.
 
 | Path | Contents |
 |---|---|
-| `src/` | Game runtime (`main.cpp`, `doax2_app.h`, `doax2_60fps.cpp`, `doax2_native60_*.h` timing/minigame headers, `doax2_d3d_trace.cpp`, Mod Manager runtime `doax2_mod_*` / `doax2_virtual_afs` / `doax2_afs_catalog`, plus extracted subsystems for photos, money, music bridge, FMV skip, gimbal fix, census, and paths) |
-| `src/launcher/` | Modular native Linux launcher: GUI-free `doax2_launcher_core` static library (config, save core, mod core) and GTK3/Cairo/SDL3 `doax2_public_launcher` (pages, Save Editor, Mod Manager) |
+| `src/` | Game runtime (`main.cpp`, `doax2_app.h`, `doax2_60fps.cpp`, `doax2_native60_*.h` timing/minigame headers, `doax2_d3d_trace.cpp`, Mod Manager runtime `doax2_mod_*` / `doax2_virtual_afs` / `doax2_afs_catalog`, shared `spr.afs` portrait decoder `doax2_girl_icons.{h,cpp}`, plus extracted subsystems for photos, money, music bridge, FMV skip, gimbal fix, census, and paths) |
+| `src/launcher/` | Modular native Linux launcher: GUI-free `doax2_launcher_core` static library (host, config, save core, mod core, AFS catalog, `spr.afs` portrait decoder) and GTK3/Cairo/SDL3 `doax2_public_launcher` (Xbox 360 era glass UI, gamepad/keyboard navigation, Save Editor, Mod Manager) |
 | `thirdparty/lua-5.4/` | Vendored Lua 5.4.7 static C library used by the sandboxed mod script host |
-| `resources/launcher/` | Launcher art (`background.jpg`, `logo.png`, `icon.png`, controller and photo examples) embedded at build time |
+| `resources/launcher/` | Launcher art (`backgrounds/*.jpg` for all 9 girls, `preview_{morning,evening,night}.jpg`, Aqua orb `icon.png`, controller diagram, and photo examples) embedded at build time |
 | `resources/readme/` | Game logo shown at the top of this page |
 | `config/`, `doax2_manifest.toml` | ReXGlue code generation manifest (function boundaries, fibers) |
 | `patches/rexglue-sdk/` | Unified Linux patch (`0001-doax2-linux-runtime.patch`) on top of ReXGlue SDK v0.10.0 |

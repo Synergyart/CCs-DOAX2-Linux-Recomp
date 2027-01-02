@@ -2,7 +2,7 @@
 
 This directory contains a mix of current technical notes and archived Windows/D3D12 investigation logs preserved for historical reference.
 
-For authoritative documentation of the current Linux v1.0.8 Vulkan port, see:
+For authoritative documentation of the current Linux Vulkan port, see:
 - [ARCHITECTURE.md](../../ARCHITECTURE.md): Current module layout, Vulkan runtime stack, 60 FPS hooks, launcher seam, and test architecture.
 - [CHANGELOG.md](../../CHANGELOG.md): Release history and verified per-version changes.
 - [docs/LINUX.md](../LINUX.md): Linux Vulkan presentation, multi-GPU selection, audio, input, and runtime behavior.
@@ -15,9 +15,9 @@ For authoritative documentation of the current Linux v1.0.8 Vulkan port, see:
 
 ## Historical Windows / D3D12 Investigation Logs (Archived)
 
-The documents below are archived reverse-engineering and bring-up logs from the earlier Windows/D3D12 60 FPS experiments. They reference retired `.exe`/`.dll`/`.ps1` tooling, older default CVar values, and intermediate hypotheses that have been superseded by the Linux v1.0.8 implementation:
+The documents below are archived reverse-engineering and bring-up logs from the earlier Windows/D3D12 60 FPS experiments. They reference retired `.exe`/`.dll`/`.ps1` tooling, older default CVar values, and intermediate hypotheses that have been superseded by the current Linux Vulkan implementation:
 
-- [native60-timing-experiment.md](native60-timing-experiment.md): Native 60 Hz timing and minigame bring-up log (superseded by Linux v1.0.8 hooks and `src/doax2_native60_*.h`).
+- [native60-timing-experiment.md](native60-timing-experiment.md): Native 60 Hz timing and minigame bring-up log (superseded by current Linux 60 FPS hooks and `src/doax2_native60_*.h`).
 - [60hz-simulation-time-source-census.md](60hz-simulation-time-source-census.md): Bounded census of simulation time sources (`sub_8258E000`, `0x82E2DD44`).
 - [60fps-architecture.md](60fps-architecture.md): Early 60 FPS frame-loop and semaphore findings.
 - [60fps-title-boundary-audit.md](60fps-title-boundary-audit.md): Title render boundary and callback audit.

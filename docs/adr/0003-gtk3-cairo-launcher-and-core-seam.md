@@ -12,14 +12,14 @@ Previously, all launcher code lived in a single 2,848-line file with ~35 global 
 
 ## Decision
 
-1. Render the launcher UI with **GTK 3 + Cairo + PangoCairo** on the CPU (zero Vulkan/OpenGL context created by the launcher) and initialize SDL3 strictly with `SDL_INIT_GAMEPAD` (never `SDL_INIT_VIDEO`) inside `InputController`.
+1. Render the launcher UI with **GTK 3 + Cairo + PangoCairo** on the CPU (zero Vulkan/OpenGL context created by the launcher, with demand-driven 60 Hz animations and `0%` idle CPU) and initialize SDL3 strictly with `SDL_INIT_GAMEPAD` (never `SDL_INIT_VIDEO`, with `SDL_HINT_NO_SIGNAL_HANDLERS=1` for clean `SIGTERM` shutdown) inside `InputController` for both button remapping and launcher menu navigation.
 2. Probe Vulkan GPUs via `dlopen("libvulkan.so.1")` using official `<vulkan/vulkan.h>` types under `#define VK_NO_PROTOTYPES` (zero link-time Vulkan dependency, zero hand-rolled ABI structs).
-3. Split all non-GUI launcher logic (`src/launcher/{host,config,save_core}.cpp`) into a GUI-free static library **`doax2_launcher_core`** with two real adapters:
+3. Split all non-GUI launcher logic (`src/launcher/{host,config,save_core,mod_core}.cpp`, `src/doax2_afs_catalog.cpp`, and `src/doax2_girl_icons.cpp`) into a GUI-free static library **`doax2_launcher_core`** with two real adapters:
    - `doax2_public_launcher` (GTK3 desktop binary)
-   - `doax2_launcher_core_test` (host CTest exercising INI round-trip under `LC_NUMERIC=es_AR.UTF-8`, legacy `renderer=1` migration, strict FIFO launch flags, non-reaping process probing, backup traversal, and `SaveDocument` repair/atomic-save at their real interfaces).
-4. Keep every file under `src/launcher/` well below 1,000 lines, eliminate shared mutable state bags (`app_state.h`), and encapsulate Input and Save Editor interactions inside `InputController` and `SaveEditor`.
-   - *Status note (v1.0.8)*: `src/launcher/save_editor_ui.cpp` grew past 1,000 lines (currently 1,551 lines) when the `VACATION` tab was added; all non-GUI vacation and minigame save logic remains isolated inside `doax2_launcher_core` (`src/launcher/save_core.{h,cpp}`).
-5. Keep the launcher completely offline (no network client, no Windows `-win64.zip` updater page) with 5 main menu screens (`SETTINGS`, `PHOTO SETTINGS`, `GRAPHICS SETTINGS`, `INPUT`, `SAVE EDITOR`).
+   - `doax2_launcher_core_test` (host CTest exercising INI round-trip under `LC_NUMERIC=es_AR.UTF-8`, legacy `renderer=1` migration, strict FIFO launch flags, non-reaping process probing, backup traversal, `SaveDocument` repair/atomic-save and Vacation presets, and `mod_core` discovery/validation at their real interfaces).
+4. Keep launcher files modular, eliminate shared mutable state bags (`app_state.h`), and encapsulate Input, Save Editor, and Mod Manager interactions inside `InputController`, `SaveEditor`, and `ModManagerUi`.
+   - *Status note (v1.1.3)*: As the `VACATION` Save Editor tab, Mod Manager, and Xbox 360 era Frutiger Aero glass redesign (live read-only vacation save portraits, 9 embedded per-girl backgrounds with lazy single-surface decoding, Morning/Evening/Night previews, demand-driven animations, and full keyboard/gamepad navigation) landed, `save_editor_ui.cpp`, `mod_core.cpp`, `draw.cpp`, and `main.cpp` grew above the original 1,000-line guideline; all non-GUI configuration, save persistence, mod discovery, AFS catalog, and `spr.afs` portrait decoding remain isolated inside `doax2_launcher_core` (`src/launcher/{host,config,save_core,mod_core}.cpp`, `src/doax2_afs_catalog.cpp`, `src/doax2_girl_icons.cpp`).
+5. Keep the launcher completely offline (no network client, no Windows `-win64.zip` updater page) with 6 configuration screens (`GRAPHICS SETTINGS`, `SETTINGS`, `PHOTO SETTINGS`, `INPUT CONTROLS`, `SAVE EDITOR`, `MOD MANAGER`), `PLAY DOAX2` / `LAUNCH DOAX2`, live read-only vacation save integration, and full mouse/keyboard/SDL3 gamepad navigation.
 
 ## Consequences
 

@@ -5,17 +5,17 @@ CC's DOAX2 Linux Recomp includes a non-destructive Mod Manager built into `CCs-D
 ## Quick Start for Players
 
 1. Put each mod inside its own subfolder in `mods/` next to the launcher (for example `mods/my-texture-pack/mod.toml`).
-2. Start `./CCs-DOAX2-Linux-Recomp-Launcher` and click **MODS** on the left side above **FRAME RATE**.
+2. Start `./CCs-DOAX2-Linux-Recomp-Launcher` and open **MOD MANAGER** from the left menu stack.
 3. Toggle mods **ON** or **OFF** using the right-hand switch on each row.
 4. Set load order with the up/down arrows (`#1` at the top wins whenever two enabled mods target the same file or texture).
 5. Click **OPTIONS...** in the right inspector panel for any mod that exposes customizable settings (such as camera angle or CPU difficulty).
-6. Return to the main screen and press **PLAY**.
+6. Return to the main screen and press **PLAY DOAX2** (or **LAUNCH DOAX2**).
 7. Press **`F8`** in-game at any time to open the **Mod Controls** overlay (live mod options, Photo Studio Free-Cam controls, hot-reload, and texture/shader inspector).
 
 ### Launcher Mod Controls
 
-- **Profiles**: Switch between built-in profiles (`Default`, `Vanilla`, `HD Pack`, `Photo Mode`) at the top of the **MODS** page. Each profile stores its own load order and enabled mod list in `config/mods.toml`.
-- **SAFE MODE**: One-click master switch at the top of the **MODS** page. Forces `--doax2_mods_enabled=false` at launch without erasing your enabled checkboxes or load order, making crash troubleshooting fast.
+- **Profiles**: Switch between built-in profiles (`Default`, `Vanilla`, `HD Pack`, `Photo Mode`) at the top of the **MOD MANAGER** page. Each profile stores its own load order and enabled mod list in `config/mods.toml`.
+- **SAFE MODE**: One-click master switch at the top of the **MOD MANAGER** page. Forces `--doax2_mods_enabled=false` at launch without erasing your enabled checkboxes or load order, making crash troubleshooting fast.
 - **Category Filters & Search**: Filter mods by `ALL`, `ON`, `TEX`, `AFS`, `LOGIC`, or `FX`, or search by name, ID, or author.
 - **OPEN MODS FOLDER / CHOOSE FOLDER...**: Open `mods/` directly in your file manager or point the launcher at another folder (for example `~/mods/doax2` or a secondary drive). Folders without a DOAX2 `mod.toml` are silently ignored so shared directories stay clean.
 - **ARCHIVE BROWSER**: Browse all 3,944 human-readable DOAX2 archive paths (indexed automatically into `userdata/cache/afs_catalog.tsv` on first game launch) and extract any vanilla entry read-only with one click (**EXTRACT TO SELECTED MOD** or **EXTRACT TO FOLDER...**).
@@ -125,7 +125,7 @@ Drop replacement files mirroring paths inside `game/`, for example:
 
 GPU-level texture replacement swaps Xenos textures by their 64-bit XXH3 content hash (`<16-hex-digits>.dds` or `<16-hex-digits>.png`), bypassing Xbox 360 texture tiling and guest RAM limits so 2x/4x HD packs work cleanly on both 3D models and 2D UI.
 
-1. Open **MODS -> CREATOR TOOLS** and turn **Dump Seen Textures** ON (choose `PNG (Auto DDS)` for easy editing with automatic `.dds` fallback for BC5/SNORM/float textures, or `Raw DDS`).
+1. Open **MOD MANAGER -> CREATOR TOOLS** and turn **Dump Seen Textures** ON (choose `PNG (Auto DDS)` for easy editing with automatic `.dds` fallback for BC5/SNORM/float textures, or `Raw DDS`).
 2. Launch the game and visit the scenes whose textures you want to edit. GPU-written render targets are skipped automatically.
 3. Click **OPEN DUMP FOLDER** (default `textures-dump/`), edit or upscale the dumped files (up to 8192x8192), and save them in `mods/<your-mod>/textures/` keeping the 16-hex-digit hash prefix in the filename (for example `0123456789abcdef_diffuse.png` or `0123456789abcdef.dds`).
 4. Decoding runs asynchronously on a background worker thread so strict FIFO 60 FPS pacing is preserved. Adjust the dedicated VRAM cap via **HD Texture VRAM Budget** (default 1024 MB).
@@ -286,7 +286,7 @@ All mod flags use the `--doax2_mods_*` namespace (normally managed automatically
 
 ## Troubleshooting
 
-- **Game crashes or behaves unexpectedly after adding mods**: Toggle **SAFE MODE** ON in the **MODS** menu and press **PLAY** to confirm vanilla stability, then re-enable mods one at a time.
+- **Game crashes or behaves unexpectedly after adding mods**: Toggle **SAFE MODE** ON in the **MOD MANAGER** menu and press **PLAY DOAX2** (or **LAUNCH DOAX2**) to confirm vanilla stability, then re-enable mods one at a time.
 - **Yellow `CONFLICT (N)` or `SPLIT_PAIR` badge**: Click the mod to see exact conflicting files in the right inspector panel and adjust load order with the up/down arrows (`#1` wins). Keep `.tpr`/`.cat` and `.xwb`/`.xsb` pairs together in the same mod.
 - **Yellow `SLAB WARN` badge**: An AFS entry is larger than DOAX2's fixed retail guest buffer. The override still loads, but very large replacements can destabilize the game; prefer `textures/` for HD visuals.
 - **Red `REJECTED` / `BLOCKED` badge (`MONOLITHIC_AFS`)**: The mod contains a full `files/*.afs` replacement, which is blocked so mods stay composable. Extract only the changed entries into `afs/<archive>/`.

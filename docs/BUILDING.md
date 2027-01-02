@@ -94,7 +94,7 @@ Outputs:
 - `out/game/doax2` (with staged `librexruntime.so`, `librexgpu-xenos.so`, and `doax2.map`)
 - `CCs-DOAX2-Linux-Recomp-Launcher` at the repository root (and `out/game/public/CCs-DOAX2-Linux-Recomp-Launcher`)
 - `out/game/stfs_extract`
-- Host test binaries under `out/game/` (9 CTest targets covering native60 phase, render planning, title playlist, occlusion query ring, core logic, and `doax2_launcher_core`)
+- Host test binaries under `out/game/` (13 CTest targets covering native60 phase, render planning, title playlist, occlusion query ring, core logic, `doax2_launcher_core`, and Mod Manager runtime/VFS/renderer tests)
 
 You can also run `./scripts/configure-game.sh` and `./scripts/build-game.sh`
 before extracting `default.xex` to build the launcher, `stfs_extract`, and host

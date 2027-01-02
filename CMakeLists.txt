@@ -119,6 +119,7 @@ endif()
 
 add_library(doax2_launcher_core STATIC
     src/doax2_afs_catalog.cpp
+    src/doax2_girl_icons.cpp
     src/launcher/host.cpp
     src/launcher/config.cpp
     src/launcher/mod_core.cpp
@@ -144,8 +145,18 @@ add_custom_command(
         "${CMAKE_SOURCE_DIR}/scripts/embed-launcher-assets.py"
         "${CMAKE_SOURCE_DIR}/VERSION"
         "${CMAKE_SOURCE_DIR}/resources/launcher/icon.png"
-        "${CMAKE_SOURCE_DIR}/resources/launcher/background.jpg"
-        "${CMAKE_SOURCE_DIR}/resources/launcher/logo.png"
+        "${CMAKE_SOURCE_DIR}/resources/launcher/backgrounds/tina.jpg"
+        "${CMAKE_SOURCE_DIR}/resources/launcher/backgrounds/kasumi.jpg"
+        "${CMAKE_SOURCE_DIR}/resources/launcher/backgrounds/helena.jpg"
+        "${CMAKE_SOURCE_DIR}/resources/launcher/backgrounds/leifang.jpg"
+        "${CMAKE_SOURCE_DIR}/resources/launcher/backgrounds/ayane.jpg"
+        "${CMAKE_SOURCE_DIR}/resources/launcher/backgrounds/hitomi.jpg"
+        "${CMAKE_SOURCE_DIR}/resources/launcher/backgrounds/lisa.jpg"
+        "${CMAKE_SOURCE_DIR}/resources/launcher/backgrounds/christie.jpg"
+        "${CMAKE_SOURCE_DIR}/resources/launcher/backgrounds/kokoro.jpg"
+        "${CMAKE_SOURCE_DIR}/resources/launcher/preview_morning.jpg"
+        "${CMAKE_SOURCE_DIR}/resources/launcher/preview_evening.jpg"
+        "${CMAKE_SOURCE_DIR}/resources/launcher/preview_night.jpg"
         "${CMAKE_SOURCE_DIR}/resources/launcher/controller.png"
         "${CMAKE_SOURCE_DIR}/resources/launcher/photo_supersample_example.jpg"
         "${CMAKE_SOURCE_DIR}/resources/launcher/photo_fxaa_example.jpg"

@@ -42,5 +42,5 @@ Keep internal implementation details out of the map. Name only user paths, stabl
 - [Boot and title screen](./boot-and-title.md) covers cold startup from empty userdata, FMV skip, title screen rendering, and Vulkan/FIFO initialization.
 - [Shops and scrolling](./shops-and-scrolling.md) covers Day 2 Sports Shop entry, high-resolution 4K 4x rendering with photo capture enabled, and smooth menu scrolling.
 - [Volleyball gameplay](./volleyball-gameplay.md) covers entering Beach Volleyball (`SCREEN 11`), active rally inputs, and locked 60 FPS pacing under strict FIFO VSync.
-- [Launcher and save editor](./launcher-and-save-editor.md) covers the GTK3 launcher main screen, Hitomi background and 5-button layout, `doax2_launcher_core` CTest suite, and save round-trip safety.
+- [Launcher and save editor](./launcher-and-save-editor.md) covers the GTK3 Xbox 360 era glass launcher main screen (dynamic per-girl background, driftwood plaque, vacation portrait medallions, 7-pill menu stack, preview/telemetry card, and controller legend bar), `doax2_launcher_core` CTest suite, and save round-trip safety.
 - [Window lifecycle](./window-lifecycle.md) covers live X11 window resizing across resolutions, minimize/restore recovery, and clean SIGTERM shutdown.

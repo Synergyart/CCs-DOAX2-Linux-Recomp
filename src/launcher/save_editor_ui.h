@@ -20,7 +20,11 @@ class SaveEditor {
   bool HandleKey(guint keyval, GtkWindow* parent, bool game_running, bool& leave_page);
   bool HandleScroll(double delta_y);
   bool HandleClickBeforeHit(int hit_id);
-  void Paint(DrawContext& ctx, const LoadedImage& logo, GtkWindow* parent, bool game_running,
+  bool IsTextEditing() const { return number_.key >= 0; }
+  void CycleTab(int delta);
+  void TriggerSave(GtkWindow* parent, bool game_running);
+  void ToggleGuide();
+  void Paint(DrawContext& ctx, GtkWindow* parent, bool game_running,
              const std::function<void()>& on_leave);
 
  private:
@@ -74,7 +78,6 @@ class SaveEditor {
   bool note_error_ = false;
   doax2_save::MinigamePreset minigame_preset_ = doax2_save::MinigamePreset::kTugOfWar;
   bool tod_menu_ = false;
-  bool preset_menu_ = false;
   std::string vacation_feedback_;
   bool vacation_feedback_error_ = false;
   bool vacation_feedback_saved_ = false;

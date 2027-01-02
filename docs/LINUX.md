@@ -17,10 +17,18 @@ supported via standard Vulkan 1.3 paths.
 ```
 
 The native Linux launcher is built from modular sources under `src/launcher/`
-using GTK 3, Cairo, Pango, and SDL3 (gamepad input only):
-- 30 FPS / 60 FPS toggle and **PLAY** launch button.
-- Five configuration screens: **SETTINGS**, **PHOTO SETTINGS**,
-  **GRAPHICS SETTINGS**, **INPUT**, and **SAVE EDITOR**.
+using GTK 3, Cairo, Pango, and SDL3 (gamepad input only, with
+`SDL_HINT_NO_SIGNAL_HANDLERS=1` for clean `SIGTERM` shutdown) in an Xbox 360
+era Frutiger Aero glass layout navigable by mouse, keyboard, or SDL3 gamepad:
+- **30 FPS** / **60 FPS** toggle and **PLAY DOAX2** / **LAUNCH DOAX2** buttons,
+  plus a bottom Xbox 360 controller legend bar and demand-driven 60 Hz
+  animations (`0%` idle CPU).
+- Live read-only vacation save integration displaying `spr.afs` character oval
+  portrait medallions, dynamic per-girl backgrounds (all 9 girls embedded with
+  optional on-disk override under `resources/launcher/backgrounds/`), and
+  automatic Morning/Evening/Night beach previews.
+- Six configuration screens: **GRAPHICS SETTINGS**, **SETTINGS**,
+  **PHOTO SETTINGS**, **INPUT CONTROLS**, **SAVE EDITOR**, and **MOD MANAGER**.
 - Vulkan GPU selector (dynamically probed via `libvulkan.so.1` with
   `VK_NO_PROTOTYPES`), Vulkan (Native) vs Vulkan (Emulated) renderer toggle,
   resolution scale, MSAA, character shadows, FXAA, texture filtering, and Guest

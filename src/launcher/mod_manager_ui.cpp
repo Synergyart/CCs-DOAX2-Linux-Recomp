@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <utility>
@@ -15,8 +16,8 @@ namespace doax2_launcher {
 
 namespace {
 
-constexpr double kModRowH = 74.0;
-constexpr double kModWheelStep = 148.0;
+constexpr double kModRowH = 72.0;
+constexpr double kModWheelStep = 144.0;
 constexpr int kMaxPreviewDim = 2048;
 
 std::filesystem::path ChooseModsFolderDialog(GtkWindow* parent) {
@@ -90,6 +91,94 @@ LoadedImage LoadBoundedPreview(const std::filesystem::path& path) {
   return out;
 }
 
+void DrawGlassListRow(cairo_t* cr, const RectF& rr, double radius, bool selected, bool hovered,
+                      bool focused) {
+  RoundedRectPath(cr, rr, radius);
+  if (selected) {
+    SetVerticalGradient(cr, rr.y, rr.y + rr.h, WithAlpha(kPillBlueTop, 214),
+                        WithAlpha(kPillBlueBot, 224));
+  } else if (hovered || focused) {
+    SetVerticalGradient(cr, rr.y, rr.y + rr.h, Color{186, 54, 72, 108}, Color{198, 34, 48, 76});
+  } else {
+    SetVerticalGradient(cr, rr.y, rr.y + rr.h, Color{154, 38, 46, 66}, Color{176, 24, 30, 46});
+  }
+  cairo_fill(cr);
+
+  cairo_save(cr);
+  RoundedRectPath(cr, RectF{rr.x + 1.0, rr.y + 1.0, std::max(1.0, rr.w - 2.0),
+                            std::max(1.0, rr.h - 2.0)},
+                  std::max(1.0, radius - 1.0));
+  cairo_clip(cr);
+  SetVerticalGradient(cr, rr.y, rr.y + rr.h * 0.48,
+                      Color{static_cast<std::uint8_t>(selected ? 92 : (hovered ? 50 : 28)), 255,
+                            255, 255},
+                      Color{0, 232, 244, 255});
+  cairo_rectangle(cr, rr.x, rr.y, rr.w, rr.h * 0.48);
+  cairo_fill(cr);
+  cairo_restore(cr);
+
+  RoundedRectPath(cr, rr, radius);
+  if (selected) {
+    SetSourceColor(cr, kPillBlueRim);
+    cairo_set_line_width(cr, 2.0);
+  } else if (hovered || focused) {
+    SetSourceColor(cr, Color{216, 206, 232, 252});
+    cairo_set_line_width(cr, 1.7);
+  } else {
+    SetSourceColor(cr, Color{134, 206, 220, 240});
+    cairo_set_line_width(cr, 1.25);
+  }
+  cairo_stroke(cr);
+
+  if (focused) {
+    RoundedRectPath(cr, RectF{rr.x - 2.5, rr.y - 2.5, rr.w + 5.0, rr.h + 5.0}, radius + 2.5);
+    SetSourceColor(cr, Color{112, 92, 198, 255});
+    cairo_set_line_width(cr, 3.5);
+    cairo_stroke(cr);
+  }
+}
+
+void DrawPreviewFrame(cairo_t* cr, const RectF& pic, const LoadedImage& img) {
+  constexpr double kRadius = 10.0;
+  RoundedRectPath(cr, RectF{pic.x + 1.0, pic.y + 4.0, pic.w, pic.h}, kRadius);
+  SetSourceColor(cr, Color{76, 4, 8, 16});
+  cairo_fill(cr);
+
+  cairo_save(cr);
+  RoundedRectPath(cr, pic, kRadius);
+  cairo_clip(cr);
+  SetVerticalGradient(cr, pic.y, pic.y + pic.h, Color{220, 20, 26, 40}, Color{236, 12, 16, 26});
+  cairo_rectangle(cr, pic.x, pic.y, pic.w, pic.h);
+  cairo_fill(cr);
+
+  if (img.surface && img.width > 0 && img.height > 0) {
+    const double pad = 4.0;
+    const double iw = static_cast<double>(img.width);
+    const double ih = static_cast<double>(img.height);
+    const double fit = std::min((pic.w - pad * 2.0) / iw, (pic.h - pad * 2.0) / ih);
+    const double dw = iw * fit;
+    const double dh = ih * fit;
+    DrawImageFit(cr, img, RectF{pic.x + (pic.w - dw) * 0.5, pic.y + (pic.h - dh) * 0.5, dw, dh});
+  }
+
+  SetVerticalGradient(cr, pic.y, pic.y + pic.h * 0.34, Color{62, 255, 255, 255},
+                      Color{0, 232, 244, 255});
+  cairo_rectangle(cr, pic.x, pic.y, pic.w, pic.h * 0.34);
+  cairo_fill(cr);
+  cairo_restore(cr);
+
+  RoundedRectPath(cr, RectF{pic.x - 0.8, pic.y - 0.8, pic.w + 1.6, pic.h + 1.6}, kRadius + 0.8);
+  SetSourceColor(cr, kGlassBorderOuter);
+  cairo_set_line_width(cr, 1.3);
+  cairo_stroke(cr);
+
+  RoundedRectPath(cr, pic, kRadius);
+  SetVerticalGradient(cr, pic.y, pic.y + pic.h, Color{248, 250, 255, 255},
+                      Color{202, 198, 214, 234});
+  cairo_set_line_width(cr, 2.0);
+  cairo_stroke(cr);
+}
+
 }
 
 ModManagerUi::~ModManagerUi() { preview_image_.Reset(); }
@@ -109,12 +198,11 @@ void ModManagerUi::RefreshSummary(const std::filesystem::path& root, const Setti
   }
 }
 
-std::string ModManagerUi::MainButtonLabel(const Settings& settings) const {
-  if (settings.mods_safe_mode) return "MODS (SAFE MODE)";
-  if (settings.mods_enabled && enabled_count_ > 0) {
-    return "MODS (" + FormatInt(static_cast<int>(enabled_count_)) + " ACTIVE)";
+std::filesystem::path ModManagerUi::SelectedModDir() const {
+  if (selected_scan_index_ >= 0 && selected_scan_index_ < static_cast<int>(scan_.mods.size())) {
+    return scan_.mods[static_cast<std::size_t>(selected_scan_index_)].root_dir;
   }
-  return "MODS";
+  return {};
 }
 
 void ModManagerUi::Open(const std::filesystem::path& root, const Settings& settings) {
@@ -124,6 +212,34 @@ void ModManagerUi::Open(const std::filesystem::path& root, const Settings& setti
   note_.clear();
   note_error_ = false;
   Rescan(root, settings);
+}
+
+void ModManagerUi::CycleFilter(int delta) {
+  if (delta == 0) return;
+  if (tools_modal_.IsOpen()) {
+    tools_modal_.CycleTab(delta);
+    return;
+  }
+  if (options_open_) return;
+  constexpr int kFilterCount = 6;
+  int idx = static_cast<int>(filter_);
+  idx = (idx + (delta % kFilterCount) + kFilterCount) % kFilterCount;
+  filter_ = static_cast<CategoryFilter>(idx);
+  list_scroll_ = 0.0;
+  RebuildFilteredIndices();
+}
+
+void ModManagerUi::TriggerRescan(const std::filesystem::path& root, const Settings& settings) {
+  if (options_open_ || tools_modal_.IsOpen()) return;
+  Rescan(root, settings);
+  note_ = "Rescanned: " + std::to_string(scan_.mods.size()) + " mod(s) found.";
+  note_error_ = false;
+}
+
+void ModManagerUi::OpenCreatorTools(const std::filesystem::path& root) {
+  if (options_open_ || tools_modal_.IsOpen()) return;
+  search_focused_ = false;
+  tools_modal_.Open(ModToolsModal::Tab::kCreatorTools, root, SelectedModDir());
 }
 
 void ModManagerUi::Rescan(const std::filesystem::path& root, const Settings& settings,
@@ -269,6 +385,10 @@ bool ModManagerUi::HandleKey(guint keyval, const char* utf8_text, GtkWindow*, bo
       search_focused_ = false;
       return true;
     }
+    if (keyval == GDK_KEY_Left || keyval == GDK_KEY_Right || keyval == GDK_KEY_Up ||
+        keyval == GDK_KEY_Down) {
+      return true;
+    }
     if (keyval == GDK_KEY_BackSpace) {
       if (!search_.empty()) {
         search_.pop_back();
@@ -306,15 +426,19 @@ void ModManagerUi::DrawOptionsModal(DrawContext& ctx, const std::filesystem::pat
   const std::size_t mod_idx = static_cast<std::size_t>(selected_scan_index_);
   auto& mod = scan_.mods[mod_idx];
   cairo_t* cr = ctx.cr;
-  const RectF card{220.0, 110.0, 1160.0, 680.0};
-  BeginModalCard(ctx, card, [this] { options_open_ = false; });
+  const RectF card{200.0, 90.0, 1200.0, 720.0};
+  BeginModalCard(ctx, card, [this] { options_open_ = false; }, 236);
 
-  DrawText(cr, mod.name + " - OPTIONS", RectF{264.0, 132.0, 820.0, 48.0}, 30.0, true, kWhite,
-           HAlign::kNear);
-  DrawButton(ctx, RectF{1110.0, 132.0, 230.0, 50.0}, "CLOSE", 22.0,
-             [this] { options_open_ = false; });
+  DrawGlassCardHeader(cr, RectF{224.0, 110.0, 904.0, 54.0}, mod.name + " - OPTIONS", 23.0,
+                      HAlign::kNear, std::to_string(mod.options.size()) + " option(s)");
+  const XboxGlyph glyph_b = XboxGlyph::kB;
+  DrawGlassPill(ctx, RectF{1144.0, 110.0, 232.0, 54.0}, "CLOSE", 20.0,
+                [this] { options_open_ = false; }, ButtonStyle::kNormal, false, {}, {}, &glyph_b);
 
-  const RectF view{264.0, 200.0, 1072.0, 486.0};
+  const RectF well{224.0, 180.0, 1152.0, 526.0};
+  DrawGlassWell(cr, well, 12.0, false);
+
+  const RectF view{240.0, 192.0, 1100.0, 502.0};
   const double row_h = 74.0;
   options_max_scroll_ = std::max(0.0, static_cast<double>(mod.options.size()) * row_h - view.h);
   options_scroll_ = std::clamp(options_scroll_, 0.0, options_max_scroll_);
@@ -326,30 +450,25 @@ void ModManagerUi::DrawOptionsModal(DrawContext& ctx, const std::filesystem::pat
     const auto& opt = mod.options[i];
     const double ry = view.y + static_cast<double>(i) * row_h - options_scroll_;
     if (ry + row_h < view.y || ry > view.y + view.h) continue;
-    if (i > 0) {
-      SetSourceColor(cr, Color{70, 160, 210, 255});
-      cairo_set_line_width(cr, 1.2);
-      cairo_move_to(cr, view.x, ry);
-      cairo_line_to(cr, view.x + view.w, ry);
-      cairo_stroke(cr);
-    }
-    DrawSingleLine(cr, opt.label, RectF{view.x + 8.0, ry, 580.0, row_h}, 23.0, true, kWhite);
-    const RectF ctrl{view.x + 620.0, ry + 11.0, 430.0, 52.0};
+    if (i > 0) DrawGlassDivider(cr, view.x, view.x + view.w, ry);
+    DrawSingleLine(cr, opt.label, RectF{view.x + 10.0, ry, 600.0, row_h}, 22.0, true, kTextPrimary,
+                   true);
+    const RectF ctrl{view.x + 634.0, ry + 11.0, 446.0, 52.0};
     std::string& cur_val = mod.option_values[opt.key];
 
     if (opt.type == "bool") {
       const bool on = (cur_val == "true" || cur_val == "1");
-      DrawButton(ctx, RectF{ctrl.x + ctrl.w - 172.0, ctrl.y, 172.0, ctrl.h}, on ? "ON" : "OFF",
-                 22.0,
-                 [this, root, mod_idx, key = opt.key, on] {
-                   if (mod_idx >= scan_.mods.size()) return;
-                   auto& m = scan_.mods[mod_idx];
-                   const std::string next = on ? "false" : "true";
-                   m.option_values[key] = next;
-                   state_.option_overrides[m.id][key] = next;
-                   SaveStateNow(root);
-                 },
-                 on ? ButtonStyle::kAccent : ButtonStyle::kUnselected);
+      DrawGlassPill(ctx, RectF{ctrl.x + ctrl.w - 172.0, ctrl.y, 172.0, ctrl.h}, on ? "ON" : "OFF",
+                    21.0,
+                    [this, root, mod_idx, key = opt.key, on] {
+                      if (mod_idx >= scan_.mods.size()) return;
+                      auto& m = scan_.mods[mod_idx];
+                      const std::string next = on ? "false" : "true";
+                      m.option_values[key] = next;
+                      state_.option_overrides[m.id][key] = next;
+                      SaveStateNow(root);
+                    },
+                    on ? ButtonStyle::kAccent : ButtonStyle::kUnselected);
     } else if (opt.type == "choice" && !opt.choices.empty()) {
       DrawSelector(
           ctx, ctrl, cur_val.empty() ? opt.choices.front() : cur_val,
@@ -396,148 +515,210 @@ void ModManagerUi::DrawOptionsModal(DrawContext& ctx, const std::filesystem::pat
           },
           false);
     } else {
-      DrawSingleLine(cr, cur_val, ctrl, 20.0, false, kLightText);
+      DrawSingleLine(cr, cur_val, ctrl, 20.0, false, kTextSecondary, true);
     }
   }
   cairo_restore(cr);
 
-  DrawButton(ctx, RectF{264.0, 710.0, 290.0, 56.0}, "RESET DEFAULTS", 21.0,
-             [this, root, mod_idx] {
-               if (mod_idx >= scan_.mods.size()) return;
-               auto& m = scan_.mods[mod_idx];
-               for (const auto& opt : m.options) {
-                 m.option_values[opt.key] = opt.default_value;
-               }
-               state_.option_overrides.erase(m.id);
-               SaveStateNow(root);
-             });
+  DrawGlassScrollbar(ctx, RectF{1354.0, 196.0, 10.0, 494.0}, options_scroll_, options_max_scroll_,
+                     view.h);
+
+  DrawGlassPill(ctx, RectF{224.0, 728.0, 276.0, 52.0}, "RESET DEFAULTS", 19.5,
+                [this, root, mod_idx] {
+                  if (mod_idx >= scan_.mods.size()) return;
+                  auto& m = scan_.mods[mod_idx];
+                  for (const auto& opt : m.options) {
+                    m.option_values[opt.key] = opt.default_value;
+                  }
+                  state_.option_overrides.erase(m.id);
+                  SaveStateNow(root);
+                },
+                ButtonStyle::kNormal);
+
+  DrawStyledText(cr, "Changes save automatically to config/mods.toml",
+                 RectF{520.0, 728.0, 856.0, 52.0}, 17.0, TextStyle::kBoldItalic, kTextSecondary,
+                 HAlign::kFar, VAlign::kCenter, true);
+
+  DrawXboxLegendBar(ctx,
+                    {
+                        {XboxGlyph::kA, "Adjust", {}},
+                        {XboxGlyph::kB, "Close", [this] { options_open_ = false; }},
+                    },
+                    mod.name);
 }
 
 void ModManagerUi::DrawInspector(DrawContext& ctx, const std::filesystem::path& root,
                                  GtkWindow* parent) {
   cairo_t* cr = ctx.cr;
-  DrawPanel(cr, RectF{1000.0, 130.0, 560.0, 660.0});
+  std::string header_right;
+  if (selected_scan_index_ >= 0 && selected_scan_index_ < static_cast<int>(scan_.mods.size())) {
+    const auto& sel = scan_.mods[static_cast<std::size_t>(selected_scan_index_)];
+    header_right = !sel.valid ? "BLOCKED" : (sel.enabled ? "ACTIVE" : "INACTIVE");
+  }
+  DrawGlassCardHeader(cr, RectF{1000.0, 108.0, 560.0, 52.0}, "MOD INSPECTOR", 24.0, HAlign::kNear,
+                      header_right);
+  DrawGlassPanel(cr, RectF{1000.0, 168.0, 560.0, 600.0}, 14.0);
+
   if (selected_scan_index_ < 0 || selected_scan_index_ >= static_cast<int>(scan_.mods.size())) {
-    DrawText(cr, "Select a mod to view details, conflicts, and options.",
-             RectF{1030.0, 320.0, 500.0, 180.0}, 22.0, false, kSoftText);
+    DrawGlassWell(cr, RectF{1020.0, 192.0, 520.0, 554.0}, 12.0, false);
+    DrawText(cr, "Select a mod to view preview art, metadata, conflicts, SHA-256 trust, and options.",
+             RectF{1050.0, 360.0, 460.0, 160.0}, 20.0, false, kTextSecondary);
     return;
   }
 
   const std::size_t mod_idx = static_cast<std::size_t>(selected_scan_index_);
   auto& mod = scan_.mods[mod_idx];
-  double y = 148.0;
+  double y = 184.0;
   if (preview_image_.surface) {
-    const RectF pic{1024.0, y, 512.0, 146.0};
-    RoundedRectPath(cr, pic, 14.0);
-    SetSourceColor(cr, Color{190, 4, 20, 52});
-    cairo_fill(cr);
-    DrawImageFit(cr, preview_image_, RectF{pic.x + 6.0, pic.y + 6.0, pic.w - 12.0, pic.h - 12.0});
-    y += 158.0;
+    DrawPreviewFrame(cr, RectF{1020.0, y, 520.0, 164.0}, preview_image_);
+    y += 176.0;
   }
 
-  DrawSingleLine(cr, mod.name, RectF{1024.0, y, 512.0, 34.0}, 26.0, true, kWhite);
-  y += 34.0;
+  DrawSingleLine(cr, mod.name, RectF{1020.0, y, 520.0, 32.0}, 24.5, true,
+                 mod.valid ? kTextPrimary : kErrorText, true);
+  y += 32.0;
   DrawSingleLine(cr,
                  "v" + mod.version + "  |  by " + mod.author + "  |  " +
                      std::to_string(mod.file_count) + " file(s)",
-                 RectF{1024.0, y, 512.0, 26.0}, 16.5, false, kAccentLabel);
+                 RectF{1020.0, y, 520.0, 24.0}, 16.0, false, kAccentLabel, true);
   y += 28.0;
+  DrawGlassDivider(cr, 1020.0, 1540.0, y);
+  y += 10.0;
 
   if (!mod.description.empty()) {
-    const double desc_h = std::min(104.0, MeasureWrappedHeight(cr, mod.description, 17.5, false, 512.0) + 6.0);
-    DrawText(cr, mod.description, RectF{1024.0, y, 512.0, desc_h}, 17.5, false, kLightText,
-             HAlign::kNear, VAlign::kNear, false);
-    y += desc_h + 10.0;
+    const double max_desc = preview_image_.surface ? 88.0 : 126.0;
+    const double desc_text_h =
+        std::min(max_desc, MeasureWrappedHeight(cr, mod.description, 16.5, false, 496.0) + 4.0);
+    const RectF desc_well{1020.0, y, 520.0, desc_text_h + 18.0};
+    DrawGlassWell(cr, desc_well, 10.0, false);
+    DrawText(cr, mod.description,
+             RectF{desc_well.x + 12.0, desc_well.y + 9.0, desc_well.w - 24.0, desc_text_h}, 16.5,
+             false, kTextSecondary, HAlign::kNear, VAlign::kNear, false);
+    y += desc_well.h + 10.0;
   }
 
+  const double actions_y = 702.0;
   const double diag_top = y;
-  const double diag_h = std::max(80.0, 706.0 - diag_top);
-  const RectF diag_box{1024.0, diag_top, 512.0, diag_h};
-  RoundedRectPath(cr, diag_box, 14.0);
-  SetSourceColor(cr, Color{165, 6, 26, 66});
-  cairo_fill(cr);
-  RoundedRectPath(cr, diag_box, 14.0);
-  SetSourceColor(cr, Color{95, 160, 210, 255});
-  cairo_set_line_width(cr, 1.5);
-  cairo_stroke(cr);
+  const double diag_h = std::max(72.0, actions_y - 12.0 - diag_top);
+  const RectF diag_box{1020.0, diag_top, 520.0, diag_h};
+  DrawGlassWell(cr, diag_box, 10.0, false);
+
+  cairo_save(cr);
+  RoundedRectPath(cr, diag_box, 10.0);
+  cairo_clip(cr);
 
   double dy = diag_top + 10.0;
   const double diag_max = diag_top + diag_h - 10.0;
+  DrawStyledText(cr, "DIAGNOSTICS & TRUST", RectF{1034.0, dy, 492.0, 20.0}, 13.5, TextStyle::kBold,
+                 kAccentLabel, HAlign::kNear, VAlign::kCenter, true, 0.5);
+  dy += 24.0;
+  DrawGlassDivider(cr, 1034.0, 1526.0, dy);
+  dy += 8.0;
+
+  if (mod.has_native_so && dy + 22.0 <= diag_max) {
+    const std::string trust_line =
+        mod.native_so_trusted ? "Native .so Plugin: SHA-256 APPROVED"
+                              : "Native .so Plugin: UNTRUSTED (Approval Required)";
+    DrawSingleLine(cr, trust_line, RectF{1034.0, dy, 492.0, 22.0}, 15.0, true,
+                   mod.native_so_trusted ? kStatusOk : kTropicalCoral, false);
+    dy += 23.0;
+    for (const auto& [rel, sha] : mod.native_so_sha256) {
+      if (dy + 19.0 > diag_max) break;
+      const std::string fp = rel + "  [" + sha.substr(0, std::min<std::size_t>(16, sha.size())) +
+                             "...]";
+      DrawSingleLine(cr, fp, RectF{1034.0, dy, 492.0, 19.0}, 14.0, false, kTextMuted, false);
+      dy += 20.0;
+    }
+    dy += 4.0;
+  }
+
   if (mod.diagnostics.empty() && mod.conflicts.empty()) {
-    DrawText(cr, "No conflicts or warnings detected.", RectF{1038.0, dy, 484.0, 32.0}, 17.5, false,
-             kLime, HAlign::kNear, VAlign::kNear, false);
+    if (dy + 22.0 <= diag_max) {
+      DrawSingleLine(cr, "No conflicts or warnings detected.", RectF{1034.0, dy, 492.0, 24.0}, 16.0,
+                     false, kStatusOk, false);
+    }
   } else {
     for (const auto& d : mod.diagnostics) {
-      if (dy + 22.0 > diag_max) break;
-      const Color col = d.level == doax2_mods::DiagLevel::kError ? kErrorText : kLime;
+      if (dy + 20.0 > diag_max) break;
+      const Color col = d.level == doax2_mods::DiagLevel::kError
+                            ? kErrorText
+                            : (d.level == doax2_mods::DiagLevel::kWarning ? kTropicalGold
+                                                                          : kStatusOk);
       const std::string line = "[" + d.code + "] " + d.message;
-      const double lh = std::min(56.0, MeasureWrappedHeight(cr, line, 15.5, false, 484.0) + 4.0);
-      DrawText(cr, line, RectF{1038.0, dy, 484.0, lh}, 15.5, false, col, HAlign::kNear,
+      const double lh = std::min(50.0, MeasureWrappedHeight(cr, line, 15.0, false, 492.0) + 4.0);
+      DrawText(cr, line, RectF{1034.0, dy, 492.0, lh}, 15.0, false, col, HAlign::kNear,
                VAlign::kNear, false);
       dy += lh + 4.0;
     }
     for (const auto& c : mod.conflicts) {
-      if (dy + 22.0 > diag_max) break;
+      if (dy + 20.0 > diag_max) break;
       const std::string line = (c.current_wins ? "Overrides " : "Overridden by ") +
                                c.other_mod_id + " on " + c.target_key;
-      DrawSingleLine(cr, line, RectF{1038.0, dy, 484.0, 22.0}, 15.0, false,
-                     c.current_wins ? kSoftText : kErrorText);
-      dy += 24.0;
+      DrawSingleLine(cr, line, RectF{1034.0, dy, 492.0, 21.0}, 14.5, false,
+                     c.current_wins ? kTextSecondary : kErrorText, false);
+      dy += 22.0;
     }
   }
+  cairo_restore(cr);
 
-  double bx = 1024.0;
+  const int btn_count = 1 + (!mod.options.empty() ? 1 : 0) + (mod.has_native_so ? 1 : 0);
+  const double gap = 12.0;
+  const double total_w = 520.0;
+  const double btn_w = (total_w - gap * static_cast<double>(btn_count - 1)) / btn_count;
+  const double btn_font = btn_count == 3 ? 16.5 : 18.0;
+  double bx = 1020.0;
+
   if (!mod.options.empty()) {
-    DrawButton(ctx, RectF{bx, 720.0, 176.0, 52.0}, "OPTIONS...", 19.0,
-               [this] {
-                 options_scroll_ = 0.0;
-                 options_open_ = true;
-               },
-               ButtonStyle::kSelected);
-    bx += 186.0;
+    DrawGlassPill(ctx, RectF{bx, actions_y, btn_w, 50.0}, "OPTIONS", btn_font,
+                  [this] {
+                    options_scroll_ = 0.0;
+                    options_open_ = true;
+                  },
+                  ButtonStyle::kSelected);
+    bx += btn_w + gap;
   }
   if (mod.has_native_so) {
-    DrawButton(ctx, RectF{bx, 720.0, 172.0, 52.0},
-               mod.native_so_trusted ? "REVOKE .SO" : "TRUST .SO...", 18.0,
-               [this, root, parent, mod_idx] {
-                 if (mod_idx >= scan_.mods.size()) return;
-                 auto& m = scan_.mods[mod_idx];
-                 if (m.native_so_trusted) {
-                   doax2_mods::RevokeModNativePlugins(state_, m);
-                   m.native_so_trusted = false;
-                   SaveStateNow(root);
-                   note_ = "Revoked native plugin trust for " + m.name;
-                   note_error_ = false;
-                 } else if (ConfirmApproveNativePlugin(parent, m)) {
-                   doax2_mods::ApproveModNativePlugins(state_, m);
-                   m.native_so_trusted = true;
-                   SaveStateNow(root);
-                   note_ = "Approved SHA-256 trust for " + m.name;
-                   note_error_ = false;
-                 }
-               },
-               mod.native_so_trusted ? ButtonStyle::kUnselected : ButtonStyle::kAccent);
-    bx += 182.0;
+    DrawGlassPill(ctx, RectF{bx, actions_y, btn_w, 50.0},
+                  mod.native_so_trusted ? "UNTRUST .SO" : "TRUST .SO", btn_font,
+                  [this, root, parent, mod_idx] {
+                    if (mod_idx >= scan_.mods.size()) return;
+                    auto& m = scan_.mods[mod_idx];
+                    if (m.native_so_trusted) {
+                      doax2_mods::RevokeModNativePlugins(state_, m);
+                      m.native_so_trusted = false;
+                      SaveStateNow(root);
+                      note_ = "Revoked native plugin trust for " + m.name;
+                      note_error_ = false;
+                    } else if (ConfirmApproveNativePlugin(parent, m)) {
+                      doax2_mods::ApproveModNativePlugins(state_, m);
+                      m.native_so_trusted = true;
+                      SaveStateNow(root);
+                      note_ = "Approved SHA-256 trust for " + m.name;
+                      note_error_ = false;
+                    }
+                  },
+                  mod.native_so_trusted ? ButtonStyle::kUnselected : ButtonStyle::kAccent);
+    bx += btn_w + gap;
   }
-  DrawButton(ctx, RectF{bx, 720.0, std::max(140.0, 1536.0 - bx), 52.0}, "OPEN FOLDER", 18.0,
-             [root, dir = mod.root_dir] { OpenFolder(root, dir); });
+  DrawGlassPill(ctx, RectF{bx, actions_y, std::max(140.0, 1540.0 - bx), 50.0}, "OPEN FOLDER",
+                btn_font, [root, dir = mod.root_dir] { OpenFolder(root, dir); },
+                ButtonStyle::kNormal);
 }
 
 void ModManagerUi::Paint(DrawContext& ctx, const std::filesystem::path& root, Settings& settings,
-                         const LoadedImage& logo, GtkWindow* parent, bool game_running,
+                         GtkWindow* parent, bool game_running,
                          const std::function<void()>& persist_settings,
                          const std::function<void()>& on_leave) {
   cairo_t* cr = ctx.cr;
   search_hit_ = -1;
 
-  DrawLogo(cr, logo, 250.0);
-  DrawText(cr, "MODS", RectF{286.0, 44.0, 150.0, 56.0}, 38.0, true, kWhite, HAlign::kNear);
+  DrawSubPageChrome(ctx, "MOD MANAGER", on_leave);
 
   std::vector<std::string> profile_names;
   for (const auto& p : state_.profiles) profile_names.push_back(p.name);
   if (profile_names.empty()) profile_names.push_back("Default");
   DrawSelector(
-      ctx, RectF{430.0, 46.0, 326.0, 54.0}, "Profile: " + state_.active_profile,
+      ctx, RectF{916.0, 27.0, 392.0, 50.0}, "Profile: " + state_.active_profile,
       [this, root, &settings, profile_names, persist_settings](int dir) {
         std::string next = state_.active_profile;
         StepOption(next, profile_names, dir);
@@ -557,60 +738,86 @@ void ModManagerUi::Paint(DrawContext& ctx, const std::filesystem::path& root, Se
       },
       false);
 
-  DrawText(cr, "SAFE MODE", RectF{774.0, 46.0, 150.0, 54.0}, 20.0, true,
-           settings.mods_safe_mode ? kLime : kSoftText, HAlign::kFar);
-  DrawToggle(ctx, RectF{934.0, 46.0, 142.0, 54.0}, &settings.mods_safe_mode);
+  DrawGlassPill(ctx, RectF{1324.0, 27.0, 236.0, 50.0},
+                settings.mods_safe_mode ? "SAFE MODE: ON" : "SAFE MODE: OFF", 17.5,
+                [this, &settings, persist_settings] {
+                  settings.mods_safe_mode = !settings.mods_safe_mode;
+                  if (persist_settings) persist_settings();
+                  note_ = settings.mods_safe_mode ? "Safe Mode enabled: all mods bypassed on launch."
+                                                  : "Safe Mode disabled.";
+                  note_error_ = false;
+                },
+                settings.mods_safe_mode ? ButtonStyle::kDanger : ButtonStyle::kUnselected);
+
+  const std::string list_right_label =
+      settings.mods_safe_mode
+          ? ("SAFE MODE  |  " + std::to_string(scan_.mods.size()) + " FOUND")
+          : (FormatInt(static_cast<int>(enabled_count_)) + " ACTIVE  |  " +
+             std::to_string(scan_.mods.size()) + " FOUND");
+  DrawGlassCardHeader(cr, RectF{40.0, 108.0, 940.0, 52.0}, "INSTALLED MODS", 24.0, HAlign::kNear,
+                      list_right_label);
+  DrawGlassPanel(cr, RectF{40.0, 168.0, 940.0, 600.0}, 14.0);
 
   const auto cat_btn = [&](double x, double w, const char* label, CategoryFilter f) {
-    DrawButton(ctx, RectF{x, 48.0, w, 50.0}, label, 16.5,
-               [this, f] {
-                 filter_ = f;
-                 list_scroll_ = 0.0;
-                 RebuildFilteredIndices();
-               },
-               filter_ == f ? ButtonStyle::kSelected : ButtonStyle::kUnselected);
+    DrawGlassPill(ctx, RectF{x, 182.0, w, 38.0}, label, 15.5,
+                  [this, f] {
+                    filter_ = f;
+                    list_scroll_ = 0.0;
+                    RebuildFilteredIndices();
+                  },
+                  filter_ == f ? ButtonStyle::kSelected : ButtonStyle::kNormal);
   };
-  cat_btn(1094.0, 62.0, "ALL", CategoryFilter::kAll);
-  cat_btn(1162.0, 56.0, "ON", CategoryFilter::kEnabled);
-  cat_btn(1224.0, 66.0, "TEX", CategoryFilter::kTextures);
-  cat_btn(1296.0, 68.0, "AFS", CategoryFilter::kAfs);
-  cat_btn(1370.0, 92.0, "LOGIC", CategoryFilter::kLogic);
-  cat_btn(1468.0, 92.0, "FX", CategoryFilter::kShaders);
+  cat_btn(58.0, 82.0, "ALL", CategoryFilter::kAll);
+  cat_btn(148.0, 114.0, "ENABLED", CategoryFilter::kEnabled);
+  cat_btn(270.0, 122.0, "TEXTURES", CategoryFilter::kTextures);
+  cat_btn(400.0, 84.0, "AFS", CategoryFilter::kAfs);
+  cat_btn(492.0, 102.0, "LOGIC", CategoryFilter::kLogic);
+  cat_btn(602.0, 118.0, "SHADERS", CategoryFilter::kShaders);
 
-  DrawPanel(cr, RectF{40.0, 130.0, 940.0, 660.0});
-  const RectF search_box{60.0, 146.0, 556.0, 42.0};
+  const XboxGlyph glyph_x = XboxGlyph::kX;
+  DrawGlassPill(ctx, RectF{786.0, 182.0, 176.0, 38.0}, "RESCAN", 16.0,
+                [this, root, &settings] { TriggerRescan(root, settings); }, ButtonStyle::kNormal,
+                false, {}, {}, &glyph_x);
+
+  const RectF search_box{58.0, 230.0, 716.0, 42.0};
   search_hit_ = AddHit(ctx, search_box, [this] { search_focused_ = true; });
-  RoundedRectPath(cr, search_box, 14.0);
-  SetSourceColor(cr, search_focused_ ? Color{230, 18, 84, 152} : Color{210, 6, 30, 74});
-  cairo_fill(cr);
-  RoundedRectPath(cr, search_box, 14.0);
-  SetSourceColor(cr, search_focused_ ? kLime : Color{140, 160, 210, 255});
-  cairo_set_line_width(cr, search_focused_ ? 2.5 : 1.8);
-  cairo_stroke(cr);
+  DrawGlassWell(cr, search_box, 10.0, search_focused_);
   const std::string search_label =
       search_.empty() && !search_focused_ ? "Search mods by name, id, or author..."
                                           : (search_ + (search_focused_ ? "|" : ""));
+  const double search_text_w = search_.empty() ? (search_box.w - 28.0) : (search_box.w - 124.0);
   DrawSingleLine(cr, search_label,
-                 RectF{search_box.x + 14.0, search_box.y, search_box.w - 28.0, search_box.h}, 18.0,
-                 false, search_.empty() ? kSoftText : kWhite);
+                 RectF{search_box.x + 14.0, search_box.y, search_text_w, search_box.h}, 17.5, false,
+                 search_.empty() ? kTextMuted : kTextPrimary, false);
+  if (!search_.empty()) {
+    DrawGlassPill(ctx, RectF{search_box.x + search_box.w - 94.0, search_box.y + 5.0, 88.0, 32.0},
+                  "CLEAR", 13.5,
+                  [this] {
+                    search_.clear();
+                    search_focused_ = false;
+                    list_scroll_ = 0.0;
+                    RebuildFilteredIndices();
+                  },
+                  ButtonStyle::kUnselected);
+  }
 
-  DrawButton(ctx, RectF{628.0, 146.0, 142.0, 42.0}, "RESCAN", 18.0,
-             [this, root, &settings] { Rescan(root, settings); });
-  DrawBadge(cr, RectF{782.0, 150.0, 178.0, 34.0}, "#1 TOP WINS", kBadgeBg, kLightText);
+  DrawBadge(cr, RectF{786.0, 234.0, 176.0, 34.0}, "#1 TOP WINS", kBadgeBg, kTextPrimary);
+  DrawGlassDivider(cr, 56.0, 964.0, 281.0);
 
-  const RectF list_view{56.0, 200.0, 886.0, 576.0};
+  const RectF list_view{56.0, 288.0, 886.0, 468.0};
   list_max_scroll_ =
       std::max(0.0, static_cast<double>(filtered_.size()) * kModRowH - list_view.h);
   list_scroll_ = std::clamp(list_scroll_, 0.0, list_max_scroll_);
 
   if (filtered_.empty()) {
+    DrawGlassWell(cr, RectF{72.0, 320.0, 876.0, 380.0}, 12.0, false);
     const std::string empty_msg =
         scan_.mods.empty()
             ? ("No DOAX2 mods found in " + CompactModsPath(scan_.mods_dir, root) +
                ".\n\nPlace each mod folder (with mod.toml) inside that folder, or open "
                "CREATOR TOOLS to generate a Standard, Photo Studio Free-Cam, or Post-FX template.")
             : "No mods match the current search or category filter.";
-    DrawText(cr, empty_msg, RectF{96.0, 310.0, 800.0, 240.0}, 22.0, false, kSoftText);
+    DrawText(cr, empty_msg, RectF{112.0, 380.0, 796.0, 240.0}, 20.5, false, kTextSecondary);
   } else {
     cairo_save(cr);
     cairo_rectangle(cr, list_view.x, list_view.y, list_view.w, list_view.h);
@@ -626,122 +833,104 @@ void ModManagerUi::Paint(DrawContext& ctx, const std::filesystem::path& root, Se
         selected_scan_index_ = static_cast<int>(scan_idx);
         LoadSelectedPreview();
       });
-      RoundedRectPath(cr, rr, 14.0);
-      Color bg = selected ? Color{215, 24, 102, 184} : Color{160, 6, 30, 76};
-      if (row_hit == ctx.hover && !selected) bg = Lighter(bg, 0.14);
-      SetSourceColor(cr, bg);
-      cairo_fill(cr);
-      RoundedRectPath(cr, rr, 14.0);
-      SetSourceColor(cr, selected ? kWhite : Color{105, 160, 210, 255});
-      cairo_set_line_width(cr, selected ? 2.2 : 1.4);
-      cairo_stroke(cr);
+      DrawGlassListRow(cr, rr, 12.0, selected, row_hit == ctx.hover, row_hit == ctx.focus);
 
-      DrawText(cr, "#" + FormatInt(static_cast<int>(scan_idx) + 1),
-               RectF{rr.x + 8.0, rr.y, 44.0, rr.h}, 18.0, true, kAccentLabel);
+      DrawStyledText(cr, "#" + FormatInt(static_cast<int>(scan_idx) + 1),
+                     RectF{rr.x + 8.0, rr.y, 44.0, rr.h}, 18.0, TextStyle::kBoldItalic,
+                     selected ? kTropicalGold : kAccentLabel, HAlign::kCenter, VAlign::kCenter,
+                     true);
 
-      DrawButton(ctx, RectF{rr.x + 54.0, rr.y + 6.0, 34.0, 26.0}, "\xE2\x96\xB2", 13.0,
-                 [this, root, scan_idx] { MoveMod(root, scan_idx, -1); },
-                 scan_idx > 0 ? ButtonStyle::kNormal : ButtonStyle::kUnselected);
-      DrawButton(ctx, RectF{rr.x + 54.0, rr.y + 36.0, 34.0, 26.0}, "\xE2\x96\xBC", 13.0,
-                 [this, root, scan_idx] { MoveMod(root, scan_idx, +1); },
-                 scan_idx + 1 < scan_.mods.size() ? ButtonStyle::kNormal
-                                                  : ButtonStyle::kUnselected);
+      DrawModCompactArrowPill(ctx, RectF{rr.x + 54.0, rr.y + 6.0, 34.0, 25.0}, true, scan_idx > 0,
+                              [this, root, scan_idx] { MoveMod(root, scan_idx, -1); });
+      DrawModCompactArrowPill(ctx, RectF{rr.x + 54.0, rr.y + 35.0, 34.0, 25.0}, false,
+                              scan_idx + 1 < scan_.mods.size(),
+                              [this, root, scan_idx] { MoveMod(root, scan_idx, +1); });
 
-      DrawSingleLine(cr, mod.name, RectF{rr.x + 100.0, rr.y + 4.0, 620.0, 30.0}, 21.0, true,
-                     mod.valid ? kWhite : kErrorText);
+      DrawSingleLine(cr, mod.name, RectF{rr.x + 100.0, rr.y + 5.0, 626.0, 27.0}, 20.5, true,
+                     mod.valid ? kTextPrimary : kErrorText, true);
 
       double bx = rr.x + 100.0;
-      const double by = rr.y + 38.0;
+      const double by = rr.y + 37.0;
       const auto emit_badge = [&](const std::string& text, Color bg_col, Color fg_col) {
-        const double bw = std::max(54.0, static_cast<double>(text.size()) * 9.5 + 18.0);
-        if (bx + bw > rr.x + 726.0) return;
-        DrawBadge(cr, RectF{bx, by, bw, 23.0}, text, bg_col, fg_col);
+        const double bw = std::max(52.0, MeasureTextWidth(cr, text, 13.0, TextStyle::kBold) + 20.0);
+        if (bx + bw > rr.x + 732.0) return;
+        DrawBadge(cr, RectF{bx, by, bw, 22.0}, text, bg_col, fg_col);
         bx += bw + 6.0;
       };
-      if (!mod.valid) {
-        emit_badge("REJECTED", kDangerFill, kWhite);
-      }
+      if (!mod.valid) emit_badge("REJECTED", kDangerFill, kTextPrimary);
       if (!mod.conflicts.empty()) {
         emit_badge("CONFLICT (" + FormatInt(static_cast<int>(mod.conflicts.size())) + ")",
                    kWarnFill, kNavy);
       }
-      if (mod.has_slab_warning) {
-        emit_badge("SLAB WARN", kWarnFill, kNavy);
-      }
+      if (mod.has_slab_warning) emit_badge("SLAB WARN", kWarnFill, kNavy);
       for (const auto badge : mod.badges) {
         const bool is_so = badge == doax2_mods::BadgeKind::kNativeSo;
-        emit_badge(doax2_mods::BadgeLabel(badge), is_so ? kDangerFill : kBadgeBg, kWhite);
+        const Color bg_col = is_so
+                                 ? (mod.native_so_trusted ? Color{215, 44, 146, 56} : kDangerFill)
+                                 : kBadgeBg;
+        emit_badge(doax2_mods::BadgeLabel(badge), bg_col, kTextPrimary);
       }
 
-      const RectF tog{rr.x + rr.w - 144.0, rr.y + 12.0, 130.0, 44.0};
+      const RectF tog{rr.x + rr.w - 140.0, rr.y + 11.0, 126.0, 44.0};
       if (mod.valid) {
-        DrawButton(ctx, tog, mod.enabled ? "ON" : "OFF", 21.0,
-                   [this, root, &settings, persist_settings, scan_idx] {
-                     auto& m = scan_.mods[scan_idx];
-                     m.enabled = !m.enabled;
-                     if (m.enabled) {
-                       settings.mods_enabled = true;
-                       if (persist_settings) persist_settings();
-                     }
-                     doax2_mods::AnalyzeConflictsAndDiagnostics(scan_, catalog_, true);
-                     SaveStateNow(root);
-                     RebuildFilteredIndices();
-                   },
-                   mod.enabled ? ButtonStyle::kAccent : ButtonStyle::kUnselected);
+        DrawGlassPill(ctx, tog, mod.enabled ? "ON" : "OFF", 20.0,
+                      [this, root, &settings, persist_settings, scan_idx] {
+                        auto& m = scan_.mods[scan_idx];
+                        m.enabled = !m.enabled;
+                        if (m.enabled) {
+                          settings.mods_enabled = true;
+                          if (persist_settings) persist_settings();
+                        }
+                        doax2_mods::AnalyzeConflictsAndDiagnostics(scan_, catalog_, true);
+                        SaveStateNow(root);
+                        RebuildFilteredIndices();
+                      },
+                      mod.enabled ? ButtonStyle::kAccent : ButtonStyle::kUnselected);
       } else {
-        DrawBadge(cr, tog, "BLOCKED", kDangerFill, kWhite);
+        DrawBadge(cr, tog, "BLOCKED", kDangerFill, kTextPrimary);
       }
     }
     cairo_restore(cr);
 
-    if (list_max_scroll_ > 0.0) {
-      const RectF track{954.0, 238.0, 10.0, 500.0};
-      SetSourceColor(cr, Color{70, 160, 210, 255});
-      cairo_rectangle(cr, track.x, track.y, track.w, track.h);
-      cairo_fill(cr);
-      const double thumb_h =
-          std::max(44.0, track.h * list_view.h / (list_view.h + list_max_scroll_));
-      const double thumb_y = track.y + (track.h - thumb_h) * (list_scroll_ / list_max_scroll_);
-      RoundedRectPath(cr, RectF{track.x - 2.0, thumb_y, track.w + 4.0, thumb_h}, 6.0);
-      SetSourceColor(cr, Color{230, 200, 230, 255});
-      cairo_fill(cr);
-    }
+    DrawGlassScrollbar(ctx, RectF{954.0, 292.0, 10.0, 460.0}, list_scroll_, list_max_scroll_,
+                       list_view.h);
   }
 
   DrawInspector(ctx, root, parent);
 
-  DrawButton(ctx, RectF{40.0, 812.0, 190.0, 76.0}, "\xE2\x80\xB9  BACK", 28.0,
-             [on_leave] {
-               if (on_leave) on_leave();
-             });
-  DrawButton(ctx, RectF{244.0, 812.0, 250.0, 76.0}, "OPEN MODS FOLDER", 20.0,
-             [root, &settings] {
-               OpenFolder(root,
-                          doax2::ResolveModsDir(settings.mods_dir, root, doax2::ResolveHomeDir()));
-             });
-  DrawButton(ctx, RectF{508.0, 812.0, 232.0, 76.0}, "CHOOSE FOLDER...", 19.0,
-             [this, root, parent, &settings, persist_settings] {
-               const auto chosen = ChooseModsFolderDialog(parent);
-               if (!chosen.empty()) {
-                 settings.mods_dir = CompactModsPath(chosen, root);
-                 if (persist_settings) persist_settings();
-                 Rescan(root, settings);
-                 note_ = "Mods folder: " + settings.mods_dir;
-                 note_error_ = false;
-               }
-             });
-  const std::filesystem::path sel_dir =
-      (selected_scan_index_ >= 0 && selected_scan_index_ < static_cast<int>(scan_.mods.size()))
-          ? scan_.mods[static_cast<std::size_t>(selected_scan_index_)].root_dir
-          : std::filesystem::path{};
-  DrawButton(ctx, RectF{754.0, 812.0, 246.0, 76.0}, "ARCHIVE BROWSER", 20.0,
-             [this, root, sel_dir] {
-               tools_modal_.Open(ModToolsModal::Tab::kArchiveBrowser, root, sel_dir);
-             });
-  DrawButton(ctx, RectF{1014.0, 812.0, 232.0, 76.0}, "CREATOR TOOLS", 20.0,
-             [this, root, sel_dir] {
-               tools_modal_.Open(ModToolsModal::Tab::kCreatorTools, root, sel_dir);
-             });
+  const XboxGlyph glyph_b = XboxGlyph::kB;
+  const XboxGlyph glyph_y = XboxGlyph::kY;
+  DrawGlassPill(ctx, RectF{40.0, 780.0, 178.0, 52.0}, "\xE2\x80\xB9  BACK", 21.0,
+                [on_leave] { if (on_leave) on_leave(); }, ButtonStyle::kNormal, false, {}, {},
+                &glyph_b);
+  DrawGlassPill(ctx, RectF{230.0, 780.0, 232.0, 52.0}, "OPEN MODS FOLDER", 17.5,
+                [root, &settings] {
+                  OpenFolder(root,
+                             doax2::ResolveModsDir(settings.mods_dir, root,
+                                                   doax2::ResolveHomeDir()));
+                },
+                ButtonStyle::kNormal);
+  DrawGlassPill(ctx, RectF{474.0, 780.0, 220.0, 52.0}, "CHOOSE FOLDER...", 17.5,
+                [this, root, parent, &settings, persist_settings] {
+                  const auto chosen = ChooseModsFolderDialog(parent);
+                  if (!chosen.empty()) {
+                    settings.mods_dir = CompactModsPath(chosen, root);
+                    if (persist_settings) persist_settings();
+                    Rescan(root, settings);
+                    note_ = "Mods folder: " + settings.mods_dir;
+                    note_error_ = false;
+                  }
+                },
+                ButtonStyle::kNormal);
+  const std::filesystem::path sel_dir = SelectedModDir();
+  DrawGlassPill(ctx, RectF{706.0, 780.0, 234.0, 52.0}, "ARCHIVE BROWSER", 17.5,
+                [this, root, sel_dir] {
+                  tools_modal_.Open(ModToolsModal::Tab::kArchiveBrowser, root, sel_dir);
+                },
+                ButtonStyle::kNormal);
+  DrawGlassPill(ctx, RectF{952.0, 780.0, 244.0, 52.0}, "CREATOR TOOLS", 17.5,
+                [this, root] { OpenCreatorTools(root); }, ButtonStyle::kSelected, false, {}, {},
+                &glyph_y);
 
   std::string footer_msg = note_;
   bool footer_err = note_error_;
@@ -754,8 +943,37 @@ void ModManagerUi::Paint(DrawContext& ctx, const std::filesystem::path& root, Se
   } else if (footer_msg.empty()) {
     footer_msg = "Folder: " + CompactModsPath(scan_.mods_dir, root);
   }
-  DrawText(cr, footer_msg, RectF{1260.0, 812.0, 300.0, 76.0}, 16.5, footer_err,
-           footer_err ? kErrorText : kSoftText, HAlign::kFar, VAlign::kCenter, false);
+  const RectF footer_rect{1210.0, 780.0, 350.0, 52.0};
+  if (footer_err) {
+    RoundedRectPath(cr, footer_rect, 14.0);
+    SetVerticalGradient(cr, footer_rect.y, footer_rect.y + footer_rect.h, Color{218, 152, 34, 52},
+                        Color{230, 108, 22, 36});
+    cairo_fill(cr);
+    RoundedRectPath(cr, footer_rect, 14.0);
+    SetSourceColor(cr, Color{234, 255, 168, 174});
+    cairo_set_line_width(cr, 1.8);
+    cairo_stroke(cr);
+  } else {
+    DrawGlassPanel(cr, footer_rect, 14.0, 212);
+  }
+  DrawStyledText(cr, footer_msg,
+                 RectF{footer_rect.x + 14.0, footer_rect.y, footer_rect.w - 28.0, footer_rect.h},
+                 footer_err ? 15.0 : 16.0, footer_err ? TextStyle::kBold : TextStyle::kBoldItalic,
+                 footer_err ? kTextPrimary : kLightText, HAlign::kCenter, VAlign::kCenter, true);
+
+  if (!options_open_ && !tools_modal_.IsOpen()) {
+    DrawXboxLegendBar(
+        ctx,
+        {
+            {XboxGlyph::kA, "Select", {}},
+            {XboxGlyph::kB, "Back", on_leave},
+            {XboxGlyph::kLB, "Prev Filter", [this] { CycleFilter(-1); }},
+            {XboxGlyph::kRB, "Next Filter", [this] { CycleFilter(+1); }},
+            {XboxGlyph::kX, "Rescan", [this, root, &settings] { TriggerRescan(root, settings); }},
+            {XboxGlyph::kY, "Creator Tools", [this, root] { OpenCreatorTools(root); }},
+        },
+        "Profile: " + state_.active_profile);
+  }
 
   DrawOptionsModal(ctx, root);
   tools_modal_.Paint(ctx, root, settings, parent, persist_settings,

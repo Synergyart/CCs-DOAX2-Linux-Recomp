@@ -31,7 +31,7 @@ Please include the following in every bug report:
 ## 4. Strict Legal & Copyright Rules
 
 - **Never** commit, attach, or link to Xbox 360 ISOs, `default.xex`, extracted `game/` assets, audio/video files, or `generated/` recompiled C++ sources.
-- **Never** commit personal `userdata/`, `config/launcher.ini`, `config/mods.toml`, `config/active_mods.toml`, `textures-dump/`, `photos/`, `Backups/`, user mods inside `mods/` (outside the bundled official examples `mods/volleyball-camera-views/` and `mods/cpu-difficulty/`), or `out/` build outputs.
+- **Never** commit personal `userdata/`, `config/launcher.ini`, `config/mods.toml`, `config/active_mods.toml`, `textures-dump/`, `photos/`, `Backups/`, user mods inside `mods/` (outside the four bundled official examples `mods/volleyball-camera-views/`, `mods/cpu-difficulty/`, `mods/slot-machine-odds/`, and `mods/pool-hopping-prompts/`), or `out/` build outputs.
 - Respect the BSD 3-Clause license ([LICENSE](LICENSE)) and third-party attributions ([THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
 
 ## 5. AI-Assisted Contribution Disclosure
@@ -47,7 +47,7 @@ Before making structural changes, read [ARCHITECTURE.md](ARCHITECTURE.md), [GLOS
 
 - **Toolchain**: C++23 compiled with Clang + Ninja (must build cleanly with zero new warnings).
 - **Locale safety**: Linux desktops with comma-decimal locales (such as `es_AR.UTF-8` or `de_DE.UTF-8`) must work identically to `C`; keep `LC_NUMERIC=C` enforced and test under a comma-decimal locale.
-- **Launcher seam**: Keep `doax2_launcher_core` (`src/launcher/{host,config,save_core,mod_core}.cpp`, `src/doax2_afs_catalog.cpp`) free of GTK3, GDK, GLib, Cairo, Pango, and SDL3 dependencies so it remains directly testable in `ctest`.
+- **Launcher seam**: Keep `doax2_launcher_core` (`src/launcher/{host,config,save_core,mod_core}.cpp`, `src/doax2_afs_catalog.cpp`, `src/doax2_girl_icons.cpp`) free of GTK3, GDK, GLib, Cairo, Pango, and SDL3 dependencies so it remains directly testable in `ctest`.
 - **Guest hooks**: Preserve strong `REX_HOOK_RAW` symbol parity when refactoring `src/` (`nm --defined-only out/game/doax2 | awk '$2 == "T" && $3 ~ /^sub_82/ {print $3}' | sort`).
 - **SDK changes**: Keep all ReXGlue SDK modifications inside the unified patch `patches/rexglue-sdk/0001-doax2-linux-runtime.patch` and verify it applies cleanly on top of upstream commit `c94f5ebd`.
 - **Verification maps**: Update `.agents/skills/verify-doax2/features/` whenever user-facing menus, launch flags, or gameplay entry points change.

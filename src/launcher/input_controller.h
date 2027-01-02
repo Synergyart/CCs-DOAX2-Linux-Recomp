@@ -13,6 +13,21 @@
 
 namespace doax2_launcher {
 
+enum class NavEvent {
+  kNone,
+  kUp,
+  kDown,
+  kLeft,
+  kRight,
+  kConfirm,
+  kBack,
+  kActionX,
+  kActionY,
+  kPrevTab,
+  kNextTab,
+  kStart
+};
+
 std::string KeyLabel(const std::string& name);
 
 class InputController {
@@ -24,6 +39,7 @@ class InputController {
   }
   bool IsControllerTab() const { return controller_tab_; }
   void SetControllerTab(bool controller_tab);
+  void CycleTab();
   const std::string& Note() const { return note_; }
   void ClearNote() { note_.clear(); }
   void SetNote(std::string note) { note_ = std::move(note); }
@@ -35,10 +51,14 @@ class InputController {
   bool HandleKey(guint keyval, Settings& settings, bool& settings_changed);
   bool PollConnected();
   bool PollStatusChanged();
+  NavEvent PollNavAction();
+  void WarmUp();
+  void ResetNavState();
   void Shutdown();
 
  private:
   static gboolean OnCaptureTick(gpointer user_data);
+  void RefreshGamepads();
   std::uint32_t PollHeldInputs(bool* connected);
 
   bool sdl_started_ = false;
@@ -56,6 +76,12 @@ class InputController {
   Settings* capture_settings_ = nullptr;
   std::function<void()> on_changed_;
   std::function<void()> on_redraw_;
+
+  std::uint32_t nav_prev_buttons_ = 0;
+  NavEvent nav_held_dir_ = NavEvent::kNone;
+  std::int64_t nav_last_dir_ms_ = 0;
+  bool nav_repeat_armed_ = false;
+  bool nav_sync_needed_ = true;
 };
 
 }
